@@ -55,6 +55,7 @@ price tables were not copied. Doomsday may be priced differently.
 |---|---|
 | Movie | `/movies/<slug>` |
 | All showtimes | `/showtimes` (about 3 days ahead) |
+| One branch, its showtimes per hall | `/branches/<slug>` (slug from the venues API) |
 | Seat map | `/shows/<show id>/seats` |
 | Sign in | `/login?returnTo=...` (email and password) |
 | Checkout, payment | `/checkout`, `/payment/` (from robots.txt; not opened) |

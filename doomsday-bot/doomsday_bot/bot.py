@@ -371,7 +371,7 @@ def run_api_check(cfg: dict) -> dict[str, Optional[dict]]:
     results["stage1"] = {"title": api._en(movie["title"]), "release_date_bd": movie.get("localReleaseDate")}
 
     shows = _CINEPLEX.shows(movie["id"])
-    results["stage1"]["_halls"] = api.hall_status(shows, cfg, _now(cfg))
+    results["stage1"]["_halls"] = api.hall_status(shows, cfg, _now(cfg), _CINEPLEX.branch_pages)
     if not shows:
         return results
     days = sorted({(s["date"], s["branch"], "on sale" if s["status"].lower() == "selling" else s["status"]) for s in shows})

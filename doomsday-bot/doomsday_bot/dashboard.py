@@ -105,8 +105,8 @@ PAGE = """<!doctype html>
   li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 16px; padding:8px 0; border-bottom:1px solid var(--line); }
   li:last-child { border-bottom:0; padding-bottom:0 }
   .state { font-weight:600; } .none { color:var(--dim); font-weight:400; }
-  .mail { flex-basis:100%; color:var(--dim); font-size:14px; overflow-wrap:anywhere; }
-  .mail a { color:var(--ok); }
+  .booking { flex-basis:100%; color:var(--dim); font-size:14px; overflow-wrap:anywhere; }
+  .booking a { color:inherit; } .released .booking a { color:var(--ok); }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:14px; }
   .live { display:flex; align-items:center; gap:10px; font-weight:600; }
   .dot { width:12px; height:12px; border-radius:50%; background:currentColor; flex:none; }
@@ -147,6 +147,7 @@ PAGE = """<!doctype html>
   <section class="card">
     <div class="label">Halls being watched, best first</div>
     <ul id="halls"></ul>
+    <p class="label" style="margin:12px 0 0">Until a hall is released, its link opens the branch page. After that it opens the seats directly.</p>
   </section>
 
   <section class="card">
@@ -199,19 +200,19 @@ function drawHalls() {
     const item = document.createElement("li"), state = document.createElement("span");
     const [message, kind] = hallText[hall.status];
     item.appendChild(document.createElement("span")).textContent = hall.name;
+    item.className = hall.status;
     state.className = "state " + kind;
     state.textContent = message;
     if (hall.url) state.textContent += ", " + hall.when;
     item.appendChild(state);
-    const mail = item.appendChild(document.createElement("div"));
-    mail.className = "mail";
-    mail.textContent = "Email link: ";
-    if (hall.url) {
-      const link = mail.appendChild(document.createElement("a"));
-      link.href = link.textContent = hall.url;
+    const url = hall.url || hall.branch_url;
+    if (url) {
+      const booking = item.appendChild(document.createElement("div"));
+      booking.className = "booking";
+      booking.textContent = "Booking link: ";
+      const link = booking.appendChild(document.createElement("a"));
+      link.href = link.textContent = url;
       link.target = "_blank";
-    } else {
-      mail.textContent += "none yet";
     }
     return item;
   }));

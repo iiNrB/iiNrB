@@ -50,6 +50,7 @@ class Cineplex:
         self._movie: dict[str, dict] = {}
         self._venues: dict[str, str] = {}
         self._halls: dict[str, str] = {}
+        self.branch_pages: dict[str, str] = {}  # branch name -> its page, with showtimes per hall
 
     def movie(self, slug: str, refresh: bool = False) -> dict:
         if refresh or slug not in self._movie:
@@ -57,12 +58,14 @@ class Cineplex:
         return self._movie[slug]
 
     def _load_places(self) -> None:
-        self._venues = {v["id"]: _en(v["name"]) for v in self._get(f"{API}/catalog/api/venues")}
+        venues = self._get(f"{API}/catalog/api/venues")
+        self._venues = {v["id"]: _en(v["name"]) for v in venues}
+        self.branch_pages = {_en(v["name"]): f"{SITE}/branches/{v['slug']}" for v in venues if v.get("slug")}
         self._halls = {h["id"]: _en(h["name"]) for h in self._get(f"{API}/catalog/api/halls")}
 
     def shows(self, movie_id: str) -> list[dict]:
         raw = self._get(f"{API}/inventory/api/shows?movieId={movie_id}")
-        if raw and not self._venues:
+        if not self._venues:
             self._load_places()
         out = []
         for s in raw:
@@ -127,7 +130,9 @@ def match_shows(
     return [s for _, s in sorted(ranked, key=lambda r: r[0])]
 
 
-def hall_status(shows: list[dict], cfg: dict, now: Optional[datetime] = None) -> list[dict]:
+def hall_status(
+    shows: list[dict], cfg: dict, now: Optional[datetime] = None, branch_pages: Optional[dict] = None
+) -> list[dict]:
     """For the dashboard: is each hall in [target] on sale yet?"""
     fitting = match_shows(shows, cfg, now, include_full=True)
     out = []
@@ -143,11 +148,13 @@ def hall_status(shows: list[dict], cfg: dict, now: Optional[datetime] = None) ->
         else:
             status = "not_released"
         best = free[0] if free else None
+        branch = name.partition(":")[0].strip().lower()
         out.append(
             {
                 "name": name,
                 "status": status,
                 "url": best["url"] if best else None,
+                "branch_url": next((u for b, u in (branch_pages or {}).items() if branch in b.lower()), None),
                 "when": f"{best['date']} {best['time']}" if best else None,
             }
         )
