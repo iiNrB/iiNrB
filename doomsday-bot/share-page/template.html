@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Doomsday ticket watch</title>
+<meta name="claude:search" content="A ticket watch page for Avengers: Doomsday at Star Cineplex in Dhaka. It says whether evening shows are on sale, and draws the seat map of nine halls with the best ten seats marked and a booking link for each. Dark cinema red with gold seats. Also a seat picker or cinema hall guide.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#2b0810;--deep:#1c040a;--seat:#8a2a3a;--line:#5d1b28;--ink:#fff3ee;--dim:#e0b3ae;--gold:#ffcf4a;--open:#fff}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--ink);font:17px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}
+.in{max-width:1120px;margin:auto}
+h1,h2,h3{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,6vw,52px)} h2{font-size:30px} h3{font-size:22px}
+p{margin:8px 0 0;max-width:66ch} .dim{color:var(--dim)} small{font-size:14px;color:var(--dim)}
+a{color:inherit} :focus-visible{outline:3px solid var(--open);outline-offset:2px}
+#open{background:var(--gold);color:#2b0810} #open ul{list-style:none;margin:16px 0 0;padding:0}
+#open li{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;justify-content:space-between;border-top:1px solid #2b081055;padding:10px 0}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:6px;background:var(--gold);color:#2b0810;font-weight:600;text-decoration:none}
+#open .btn{background:#2b0810;color:#fff3ee}
+#halls{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:8px;margin-top:24px}
+#halls button{font:inherit;text-align:left;color:var(--ink);background:none;border:1px solid var(--line);border-radius:6px;padding:9px 12px;min-height:60px;cursor:pointer;line-height:1.3}
+#halls button:hover{background:#45101c} #halls [aria-pressed=true]{background:var(--ink);color:#2b0810;border-color:var(--ink)}
+#halls b{display:block;font-weight:600} #halls span{font-size:14px;color:var(--dim)} #halls [aria-pressed=true] span{color:#7a2a35}
+#halls .released span{color:var(--gold);font-weight:600} #halls .released[aria-pressed=true] span{color:#8a4b00}
+.stage{background:var(--deep)}
+.top{display:flex;flex-wrap:wrap;gap:14px 24px;justify-content:space-between;align-items:end}
+svg{display:block;width:100%;height:auto;max-height:640px;margin:20px auto}
+#best{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:12px 0 0;padding:0}
+#best li{background:var(--gold);color:#2b0810;font-weight:600;border-radius:5px;padding:5px 12px;font-variant-numeric:tabular-nums}
+ol{margin:14px 0 0;padding-left:1.3em;max-width:66ch} ol li{margin:8px 0}
+@media(max-width:480px){#halls{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<section class="band"><div class="in">
+<h1 id="title"></h1>
+<p>Avengers: Doomsday at Star Cineplex, Dhaka. Shows from 6 pm on 18, 19 and 20 December 2026.</p>
+<p class="dim" id="when"></p>
+</div></section>
+<section class="band" id="open" hidden><div class="in"><h2>Book now</h2><ul id="links"></ul></div></section>
+<section class="band stage"><div class="in">
+<h2>Pick a hall to see its best seats</h2>
+<div id="halls"></div>
+<div class="top" style="margin-top:32px"><div><h3 id="name"></h3><p class="dim" id="note" style="margin-top:4px"></p></div><a class="btn" id="book" target="_blank" rel="noopener"></a></div>
+<div id="map"></div>
+<p id="bestnote"></p><ul id="best"></ul>
+</div></section>
+<section class="band"><div class="in">
+<h2>Be ready to book</h2>
+<ol>
+<li>Sign in to <a href="https://starcineplex.com" target="_blank" rel="noopener">starcineplex.com</a> now, so you don't lose time later.</li>
+<li>Choose your first and second hall, and note the gold seats.</li>
+<li>Keep your payment method ready. Chosen seats are held for only 2 minutes.</li>
+<li>If a gold seat is gone, take the nearest free pair in the middle, slightly behind centre.</li>
+</ol>
+<p><small>Unofficial page made by a fan, not by Star Cineplex. Halls are in order of preference. Seat maps were read on 16 December 2026 from other films' shows in the same halls. Best seats means central ones, a little behind the middle row, in pairs.</small></p>
+</div></section>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+const D=JSON.parse(document.getElementById("data").textContent),$=i=>document.getElementById(i);
+const el=(t,txt,c)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(c)e.className=c;return e};
+const say={released:"On sale",sold_out:"Sold out",other_times:"On sale, other times only",not_released:"Not on sale yet"};
+const open=D.halls.filter(h=>h.status==="released");
+$("title").textContent=open.length?"Doomsday tickets are open":D.halls.some(h=>h.status==="sold_out")?"Evening shows are sold out for now":D.halls.some(h=>h.status==="other_times")?"Only other dates or times are open so far":"Doomsday tickets are not open yet";
+$("when").textContent="Status as of "+D.updated+", Dhaka time. This page changes only when it is updated, so check the site too.";
+$("open").hidden=!open.length;
+for(const h of open){const li=el("li"),a=el("a","Choose seats","btn");a.href=h.url;a.target="_blank";a.rel="noopener";
+ li.append(el("span",`${h.name}, ${h.when}, ${h.free} of ${h.total} free`),a);$("links").append(li)}
+const NS="http://www.w3.org/2000/svg",s=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e};
+function draw(h){
+ const cols=h.rows.flatMap(r=>r[1].map(x=>x[0])),max=Math.max(...cols),min=Math.min(...cols),w=(max-min+1)*10+24,H=h.rows.length*12+34;
+ const g=s("svg",{viewBox:`0 0 ${w} ${H}`,role:"img","aria-label":`Seat map of ${h.name}. Screen at the top. Best seats: ${h.best.map(b=>b.join(" ")).join(", ")}`});
+ s("path",{d:`M${w*.14} 5Q${w/2} -1 ${w*.86} 5L${w*.82} 12Q${w/2} 7 ${w*.18} 12Z`,fill:"#fff3ee"},g);
+ const t=s("text",{x:w/2,y:20,"text-anchor":"middle","font-size":6.5,fill:"#e0b3ae"},g);t.textContent="Screen";
+ const best=new Set(h.best.flat());
+ h.rows.forEach(([r,seats],i)=>{const y=28+i*12;
+  for(const x of [5,w-5]){const l=s("text",{x,y:y+6.6,"text-anchor":"middle","font-size":6.5,fill:"#e0b3ae"},g);l.textContent=r}
+  for(const [c,label] of seats){const on=best.has(label);
+   const q=s("path",{d:`M${12+(max-c)*10+1} ${y+2}q0-2 2-2h4q2 0 2 2v4q0 2-2 2h-4q-2 0-2-2z`,fill:on?"#ffcf4a":"#8a2a3a"},g);s("title",{},q).textContent=label}});
+ $("map").replaceChildren(g)}
+function pick(h){
+ [...$("halls").children].forEach((b,i)=>b.setAttribute("aria-pressed",D.halls[i]===h));
+ $("name").textContent=h.name;
+ $("note").textContent=h.status==="released"?`${h.when}, ${h.free} of ${h.total} seats free`:say[h.status];
+ $("book").textContent=h.url?"Choose seats":"Open booking page";$("book").href=h.url||h.branch_url;
+ draw(h);
+ $("bestnote").textContent=h.url?"Best free pairs when last updated, best first":"Best pairs to aim for, best first";
+ $("best").replaceChildren(...h.best.map(b=>el("li",b.join(" "))))}
+for(const h of D.halls){const b=el("button",null,h.status);b.type="button";b.append(el("b",h.name),el("span",`${h.total} seats. ${say[h.status]}`));b.onclick=()=>pick(h);$("halls").append(b)}
+pick(open[0]||D.halls[0]);
+}
+</script></body></html>
