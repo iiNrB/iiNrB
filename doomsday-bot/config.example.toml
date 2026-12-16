@@ -16,13 +16,17 @@ time_window_start = "18:00"  # 24h HH:MM, start of the window you'd accept
 time_window_end = "23:00"    # 24h HH:MM, end of the window you'd accept
 
 [urls]
-# GUESSES ONLY -- never verified against the real site. Run
-# `python -m doomsday_bot inspect` against the real site and fix these
+# home/domain confirmed real (starcineplex.com resolves, has a valid cert,
+# and cineplexbd.com redirects to it -- star-cineplex.com with a hyphen,
+# used here before, does not exist). The specific paths below (movies,
+# movie_detail, booking) are still GUESSES -- the site's own bot-protection
+# returned 403 to this sandbox before any page content could be seen. Run
+# `python -m doomsday_bot inspect` from your own PC/network and fix these
 # (and the detection code, if needed) from what it saves to inspect_out/.
-home = "https://www.star-cineplex.com/"
-movie_list = "https://www.star-cineplex.com/movies"
-movie_detail = "https://www.star-cineplex.com/movies/avengers-doomsday"
-booking_base = "https://www.star-cineplex.com/booking"
+home = "https://starcineplex.com/"
+movie_list = "https://starcineplex.com/movies"
+movie_detail = "https://starcineplex.com/movies/avengers-doomsday"
+booking_base = "https://starcineplex.com/booking"
 
 [polling]
 min_interval_seconds = 10
