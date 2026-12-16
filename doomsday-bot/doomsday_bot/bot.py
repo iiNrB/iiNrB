@@ -534,7 +534,7 @@ def _open_best_show(cfg: dict, state: dict, stage3: Optional[dict]) -> str:
     if best["id"] not in opened and os.environ.get("GITHUB_ACTIONS") != "true":
         opened.append(best["id"])
         if cfg.get("browser", {}).get("auto_open", True):
-            open_in_browser(best["url"] + pick_hash(groups))
+            open_in_browser(best["url"] + pick_hash(groups), cfg.get("browser", {}).get("chrome_profile", ""))
         if cfg.get("browser", {}).get("alarm", True):
             threading.Thread(target=_alarm, daemon=True).start()
 
@@ -557,14 +557,18 @@ def pick_hash(groups: list[list[str]]) -> str:
     return "#pick=" + "|".join(",".join(g) for g in groups) if groups else ""
 
 
-def open_in_browser(url: str) -> None:
-    """Chrome if it is installed (the helper extension lives there), else the default browser."""
+def open_in_browser(url: str, profile: str = "") -> None:
+    """Chrome if it is installed (the helper extension lives there), else the default browser.
+
+    Naming the profile skips Chrome's "Who's using Chrome?" window, which would
+    otherwise sit in front of the seat page.
+    """
     LOG.info("Opening %s", url)
     for root in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData"):
         base = os.environ.get(root)
         exe = Path(base) / "Google/Chrome/Application/chrome.exe" if base else None
         if exe and exe.exists():
-            subprocess.Popen([str(exe), url])
+            subprocess.Popen([str(exe), *([f"--profile-directory={profile}"] if profile else []), url])
             return
     import webbrowser
 

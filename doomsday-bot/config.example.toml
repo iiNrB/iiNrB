@@ -56,6 +56,9 @@ timezone = "Asia/Dhaka"
 [browser]
 auto_open = true     # open the seat page in Chrome when a show matches
 alarm = true         # beep for a few seconds too
+# Set this if Chrome has several profiles: the folder name of the one that is
+# signed in to starcineplex.com (last part of "Profile Path" in chrome://version).
+# chrome_profile = "Profile 1"
 # Only used if render_js = true, and for autofill.
 # Run `playwright install chromium` once before using either.
 render_js = false                # CHANGE ME once `inspect` tells you if JS rendering is needed
