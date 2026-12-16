@@ -732,7 +732,7 @@ def _warn_if_blind(cfg: dict, state: dict, failing_for: float, exc: Exception) -
         LOG.exception("Could not send the warning email either")
 
 
-_BEST_SEATS: dict[str, tuple[float, list[list[str]]]] = {}
+_BEST_SEATS: dict[str, tuple[float, list[str]]] = {}
 _BEST_SEATS_PAUSED_UNTIL = 0.0
 
 

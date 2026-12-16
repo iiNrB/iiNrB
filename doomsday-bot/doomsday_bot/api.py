@@ -151,10 +151,16 @@ def hall_plan(name: str) -> dict:
 _PLANS: list[dict] = []
 
 
-def best_seats(avail: dict, cfg: dict, how_many: int = 10) -> list[list[str]]:
-    """About ten seats, in groups of [seats].count side by side, best first."""
-    count = max(1, int(cfg.get("seats", {}).get("count", 2)))
-    return pick_seats(avail, cfg, max_groups=max(1, how_many // count))
+def best_seats(avail: dict, cfg: dict, how_many: int = 10) -> list[str]:
+    """The best ten seats in one unbroken line in one row, lowest number first.
+
+    If no row has ten free together, the longest line there is.
+    """
+    for count in range(how_many, 0, -1):
+        line = pick_seats(avail, {**cfg, "seats": {**cfg.get("seats", {}), "count": count}}, max_groups=1)
+        if line:
+            return sorted(line[0], key=lambda label: (len(label), label))
+    return []
 
 
 def hall_status(

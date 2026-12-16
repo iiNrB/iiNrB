@@ -59,6 +59,8 @@ class Dashboard:
         board = self
 
         class Handler(BaseHTTPRequestHandler):
+            timeout = 15  # drop visitors who connect and say nothing
+
             def do_GET(self) -> None:
                 if self.path == "/status.json":
                     body, kind = json.dumps(board.snapshot()).encode(), "application/json"
@@ -149,7 +151,7 @@ PAGE = """<!doctype html>
   <section class="card">
     <div class="label">Halls being watched, best first</div>
     <ul id="halls"></ul>
-    <p class="label" style="margin:12px 0 0">Until a hall is released, its link opens the branch page. After that it opens the seats directly. Seats are listed in groups that sit side by side.</p>
+    <p class="label" style="margin:12px 0 0">Until a hall is released, its link opens the branch page. After that it opens the seats directly. Best seats are side by side in one row.</p>
   </section>
 
   <section class="card">
@@ -215,10 +217,9 @@ function drawHalls() {
     item.appendChild(state);
     const best = item.appendChild(document.createElement("div"));
     best.className = "best";
-    const groups = (hall.best || []).map((g) => g.join(" "));
-    const label = hall.url ? "Best seats free now: " : "Best seats to aim for: ";
-    if (groups.length) best.textContent = label + groups.join(",  ");
-    else best.textContent = hall.status === "released" ? "Best seats: " + (hall.best ? "none side by side" : "loading…") : "";
+    const line = hall.best || [];
+    if (line.length) best.textContent = `Best ${line.length} in a row${hall.url ? ", free now" : ""}: ${line.join(" ")}`;
+    else best.textContent = hall.status === "released" ? (hall.best ? "No seats free" : "Best seats: loading…") : "";
     const url = hall.url || hall.branch_url;
     if (url) {
       const booking = item.appendChild(document.createElement("div"));
