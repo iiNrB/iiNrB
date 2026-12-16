@@ -105,7 +105,8 @@ PAGE = """<!doctype html>
   li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 16px; padding:8px 0; border-bottom:1px solid var(--line); }
   li:last-child { border-bottom:0; padding-bottom:0 }
   .state { font-weight:600; } .none { color:var(--dim); font-weight:400; }
-  a { color:inherit; }
+  .mail { flex-basis:100%; color:var(--dim); font-size:14px; overflow-wrap:anywhere; }
+  .mail a { color:var(--ok); }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:14px; }
   .live { display:flex; align-items:center; gap:10px; font-weight:600; }
   .dot { width:12px; height:12px; border-radius:50%; background:currentColor; flex:none; }
@@ -200,14 +201,18 @@ function drawHalls() {
     item.appendChild(document.createElement("span")).textContent = hall.name;
     state.className = "state " + kind;
     state.textContent = message;
-    if (hall.url) {
-      state.textContent += `, ${hall.when} `;
-      const link = state.appendChild(document.createElement("a"));
-      link.href = hall.url;
-      link.target = "_blank";
-      link.textContent = "Open seats";
-    }
+    if (hall.url) state.textContent += ", " + hall.when;
     item.appendChild(state);
+    const mail = item.appendChild(document.createElement("div"));
+    mail.className = "mail";
+    mail.textContent = "Email link: ";
+    if (hall.url) {
+      const link = mail.appendChild(document.createElement("a"));
+      link.href = link.textContent = hall.url;
+      link.target = "_blank";
+    } else {
+      mail.textContent += "none yet";
+    }
     return item;
   }));
 }
