@@ -24,14 +24,16 @@ class Dashboard:
         self._info = {"title": title, "target": target, "started": time.time(), "failed": 0}
         self._count = 0
         self._next_at = 0.0
+        self._halls = [{"name": name, "status": "unknown"} for name in target[:-1]]
 
-    def record(self, began: float, ok: bool, status: str, next_in: float) -> None:
+    def record(self, began: float, ok: bool, status: str, next_in: float, halls: list[dict] | None = None) -> None:
         """One check: when it began, how it went, and when the next one is due."""
         with self._lock:
             last = self._recent[0]["at"] if self._recent else None
             self._count += 1
             self._info["failed"] += not ok
             self._next_at = time.time() + next_in
+            self._halls = halls or self._halls  # a failed check keeps the last known state
             self._recent.appendleft(
                 {
                     "n": self._count,
@@ -50,6 +52,7 @@ class Dashboard:
                 "count": self._count,
                 "next_at": self._next_at,
                 "recent": list(self._recent),
+                "halls": self._halls,
             }
 
     def start(self, port: int = PORT) -> None:
@@ -98,7 +101,11 @@ PAGE = """<!doctype html>
   main { max-width:760px; margin:0 auto; padding:28px 16px 48px; }
   h1 { font-size:20px; margin:0; }
   .sub { color:var(--dim); margin:2px 0 20px; }
-  ul { margin:8px 0 0; padding-left:20px; }
+  ul { margin:8px 0 0; padding:0; list-style:none; }
+  li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 16px; padding:8px 0; border-bottom:1px solid var(--line); }
+  li:last-child { border-bottom:0; padding-bottom:0 }
+  .state { font-weight:600; } .none { color:var(--dim); font-weight:400; }
+  a { color:inherit; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:14px; }
   .live { display:flex; align-items:center; gap:10px; font-weight:600; }
   .dot { width:12px; height:12px; border-radius:50%; background:currentColor; flex:none; }
@@ -175,17 +182,43 @@ function live(message, kind) {
   $("liveText").textContent = message;
 }
 
+const hallText = {
+  released: ["Released", "ok"],
+  sold_out: ["Released, sold out", "bad"],
+  other_times: ["Released, but not at your dates or times", "warn"],
+  not_released: ["Not released", "none"],
+  unknown: ["Checking…", "none"],
+};
+
+function drawHalls() {
+  const now = JSON.stringify(data.halls);
+  if ($("halls").dataset.now === now) return;
+  $("halls").dataset.now = now;
+  $("halls").replaceChildren(...data.halls.map((hall) => {
+    const item = document.createElement("li"), state = document.createElement("span");
+    const [message, kind] = hallText[hall.status];
+    item.appendChild(document.createElement("span")).textContent = hall.name;
+    state.className = "state " + kind;
+    state.textContent = message;
+    if (hall.url) {
+      state.textContent += `, ${hall.when} `;
+      const link = state.appendChild(document.createElement("a"));
+      link.href = hall.url;
+      link.target = "_blank";
+      link.textContent = "Open seats";
+    }
+    item.appendChild(state);
+    return item;
+  }));
+}
+
 function draw() {
   if (offline) live("Bot is off. It should restart by itself within 5 minutes", "bad");
   if (!data) return;
   const now = Date.now() / 1000 - data.skew, last = data.recent[0];
   $("title").textContent = data.title;
   $("when").textContent = data.target.at(-1);
-  $("halls").replaceChildren(...data.target.slice(0, -1).map((hall) => {
-    const item = document.createElement("li");
-    item.textContent = hall;
-    return item;
-  }));
+  drawHalls();
   $("count").textContent = data.count.toLocaleString("en-US");
   $("failed").textContent = data.failed;
   $("started").textContent = "Counting since " + new Date(data.started * 1000).toLocaleString("en-GB");

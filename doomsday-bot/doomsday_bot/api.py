@@ -127,6 +127,33 @@ def match_shows(
     return [s for _, s in sorted(ranked, key=lambda r: r[0])]
 
 
+def hall_status(shows: list[dict], cfg: dict, now: Optional[datetime] = None) -> list[dict]:
+    """For the dashboard: is each hall in [target] on sale yet?"""
+    fitting = match_shows(shows, cfg, now, include_full=True)
+    out = []
+    for name in _as_list(cfg.get("target", {}).get("halls") or cfg.get("target", {}).get("hall")):
+        mine = [s for s in fitting if _fits(name.lower(), s)]
+        free = [s for s in mine if is_selling(s)]
+        if free:
+            status = "released"
+        elif mine:
+            status = "sold_out"
+        elif any(_fits(name.lower(), s) and is_selling(s) for s in shows):
+            status = "other_times"
+        else:
+            status = "not_released"
+        best = free[0] if free else None
+        out.append(
+            {
+                "name": name,
+                "status": status,
+                "url": best["url"] if best else None,
+                "when": f"{best['date']} {best['time']}" if best else None,
+            }
+        )
+    return out
+
+
 def pick_seats(avail: dict, cfg: dict, max_groups: int = 8) -> list[list[str]]:
     """Best groups of seats that are side by side (no aisle between), best first."""
     want = cfg.get("seats", {})

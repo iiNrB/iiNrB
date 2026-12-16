@@ -371,6 +371,7 @@ def run_api_check(cfg: dict) -> dict[str, Optional[dict]]:
     results["stage1"] = {"title": api._en(movie["title"]), "release_date_bd": movie.get("localReleaseDate")}
 
     shows = _CINEPLEX.shows(movie["id"])
+    results["stage1"]["_halls"] = api.hall_status(shows, cfg, _now(cfg))
     if not shows:
         return results
     days = sorted({(s["date"], s["branch"], "on sale" if s["status"].lower() == "selling" else s["status"]) for s in shows})
@@ -805,7 +806,7 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
             last_ok_log = time.monotonic()
             LOG.info("Check %d ok: %s", checks, ", ".join(s for s, d in results.items() if d) or "not listed")
         wait = _next_interval(polling, listed)
-        board.record(began, True, _board_status(results), wait)
+        board.record(began, True, _board_status(results), wait, (results["stage1"] or {}).get("_halls"))
         time.sleep(wait)
 
 
