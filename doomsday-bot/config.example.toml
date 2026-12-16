@@ -17,6 +17,7 @@ title_aliases = ["Avengers Doomsday"]
 # "Centrepoint" (Uttara), "Narayanganj", "Bali Arcade", "Finlay".
 halls = ["Bashundhara"]
 dates = ["2026-12-18", "2026-12-19"]   # YYYY-MM-DD
+# One screen of a branch: "Sony: Hall 1".
 time_window_start = "10:00"            # 24h HH:MM
 time_window_end = "22:00"
 # formats = ["3D"]                     # leave out to accept 2D and 3D

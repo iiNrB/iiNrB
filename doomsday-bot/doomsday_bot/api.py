@@ -29,7 +29,10 @@ def _as_list(value: Any) -> list[str]:
 
 
 def targets(cfg: dict) -> dict:
-    """[target] accepts one hall/date or a list, in order of preference."""
+    """[target] accepts one hall/date or a list, in order of preference.
+
+    A hall is a branch ("Sony") or a branch and a screen ("Sony: Hall 1").
+    """
     t = cfg.get("target", {})
     return {
         "halls": [h.lower() for h in _as_list(t.get("halls") or t.get("hall"))],
@@ -91,6 +94,11 @@ def is_selling(show: dict) -> bool:
     return show["status"].lower() == "selling" and (show["available"] is None or show["available"] > 0)
 
 
+def _fits(wanted: str, show: dict) -> bool:
+    branch, _, screen = (part.strip() for part in wanted.partition(":"))
+    return branch in show["branch"].lower() and screen in show["screen"].lower()
+
+
 def match_shows(
     shows: list[dict], cfg: dict, now: Optional[datetime] = None, include_full: bool = False
 ) -> list[dict]:
@@ -99,8 +107,7 @@ def match_shows(
     now_key = now.strftime("%Y-%m-%d %H:%M") if now else ""
     ranked = []
     for s in shows:
-        branch = s["branch"].lower()
-        hall_rank = next((i for i, h in enumerate(t["halls"]) if h in branch), None)
+        hall_rank = next((i for i, h in enumerate(t["halls"]) if _fits(h, s)), None)
         if t["halls"] and hall_rank is None:
             continue
         if t["dates"] and s["date"] not in t["dates"]:

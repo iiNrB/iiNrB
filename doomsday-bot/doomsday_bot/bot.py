@@ -738,10 +738,14 @@ def _board_status(results: dict) -> str:
     return "unlisted"
 
 
-def _board_target(cfg: dict) -> str:
-    t = api.targets(cfg)
-    places = ", ".join(x.title() for x in t["halls"] + t["screens"]) or "any hall"
-    return f"{places} | {', '.join(t['dates']) or 'any date'} | {t['start']}-{t['end']}"
+def _board_target(cfg: dict) -> list[str]:
+    t = cfg.get("target", {})
+    halls = t.get("halls") or t.get("hall") or "Any hall"
+    when = api.targets(cfg)
+    return [
+        *([halls] if isinstance(halls, str) else halls),
+        f"{', '.join(when['dates']) or 'Any date'}, shows from {when['start']} to {when['end']}",
+    ]
 
 
 def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:

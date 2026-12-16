@@ -18,7 +18,7 @@ PORT = 47614
 
 
 class Dashboard:
-    def __init__(self, title: str, target: str):
+    def __init__(self, title: str, target: list[str]):
         self._lock = threading.Lock()
         self._recent: deque[dict] = deque(maxlen=40)
         self._info = {"title": title, "target": target, "started": time.time(), "failed": 0}
@@ -83,7 +83,7 @@ class Dashboard:
 
 
 PAGE = """<!doctype html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -94,10 +94,11 @@ PAGE = """<!doctype html>
     :root { --bg:#121513; --card:#1b1f1c; --ink:#eaefea; --dim:#9da89f; --line:#2d342f; --ok:#63cf8d; --bad:#ff8d84; --warn:#f0bd5a; }
   }
   * { box-sizing:border-box }
-  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Nirmala UI","Segoe UI",sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Segoe UI",system-ui,sans-serif; }
   main { max-width:760px; margin:0 auto; padding:28px 16px 48px; }
   h1 { font-size:20px; margin:0; }
   .sub { color:var(--dim); margin:2px 0 20px; }
+  ul { margin:8px 0 0; padding-left:20px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:14px; }
   .live { display:flex; align-items:center; gap:10px; font-weight:600; }
   .dot { width:12px; height:12px; border-radius:50%; background:currentColor; flex:none; }
@@ -116,28 +117,33 @@ PAGE = """<!doctype html>
 <body>
 <main>
   <h1 id="title">Doomsday bot</h1>
-  <p class="sub" id="target"></p>
+  <p class="sub" id="when"></p>
 
   <section class="card">
-    <div class="live" id="live"><span class="dot"></span><span id="liveText">যুক্ত হচ্ছে…</span></div>
+    <div class="live" id="live"><span class="dot"></span><span id="liveText">Connecting…</span></div>
     <div class="big" id="count">–</div>
-    <div class="label">নম্বর check</div>
+    <div class="label">checks so far</div>
     <div class="grid">
-      <div><div class="num" id="ago">–</div><div class="label">শেষ check-এর পর</div></div>
-      <div><div class="num" id="next">–</div><div class="label">পরের check</div></div>
-      <div><div class="num" id="avg">–</div><div class="label">গড়ে কতক্ষণ পরপর</div></div>
-      <div><div class="num" id="failed">–</div><div class="label">fail করেছে</div></div>
+      <div><div class="num" id="ago">–</div><div class="label">since the last check</div></div>
+      <div><div class="num" id="next">–</div><div class="label">until the next check</div></div>
+      <div><div class="num" id="avg">–</div><div class="label">average gap</div></div>
+      <div><div class="num" id="failed">–</div><div class="label">failed checks</div></div>
     </div>
   </section>
 
   <section class="card">
-    <div class="label">টিকিটের অবস্থা</div>
+    <div class="label">Tickets</div>
     <div class="ticket" id="ticket">–</div>
   </section>
 
   <section class="card">
+    <div class="label">Halls being watched, best first</div>
+    <ul id="halls"></ul>
+  </section>
+
+  <section class="card">
     <table>
-      <thead><tr><th>Check</th><th>সময়</th><th>কতক্ষণ পরে</th><th>ফল</th></tr></thead>
+      <thead><tr><th>Check</th><th>Time</th><th>Gap</th><th>Result</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </section>
@@ -147,11 +153,11 @@ PAGE = """<!doctype html>
 const $ = (id) => document.getElementById(id);
 const clock = (t) => new Date(t * 1000).toLocaleTimeString("en-GB");
 const text = {
-  waiting: ["এখনো খোলেনি", ""],
-  other: ["অন্য hall বা তারিখের showtime এসেছে", "warn"],
-  open: ["টিকিট খুলেছে! এখনই seat page-এ যাও", "ok"],
-  unlisted: ["Movie-টা site-এ পাওয়া যাচ্ছে না", "warn"],
-  failed: ["Site থেকে উত্তর আসেনি", "bad"],
+  waiting: ["Not open yet", ""],
+  other: ["Showtimes are up, but none you asked for yet", "warn"],
+  open: ["Tickets are open! Go to the seat page now", "ok"],
+  unlisted: ["The movie is not on the site", "warn"],
+  failed: ["No answer from the site", "bad"],
 };
 let data = null, offline = false;
 
@@ -170,25 +176,30 @@ function live(message, kind) {
 }
 
 function draw() {
-  if (offline) live("Bot বন্ধ। ৫ মিনিটের মধ্যে নিজে আবার চালু হওয়ার কথা", "bad");
+  if (offline) live("Bot is off. It should restart by itself within 5 minutes", "bad");
   if (!data) return;
   const now = Date.now() / 1000 - data.skew, last = data.recent[0];
   $("title").textContent = data.title;
-  $("target").textContent = data.target;
+  $("when").textContent = data.target.at(-1);
+  $("halls").replaceChildren(...data.target.slice(0, -1).map((hall) => {
+    const item = document.createElement("li");
+    item.textContent = hall;
+    return item;
+  }));
   $("count").textContent = data.count.toLocaleString("en-US");
-  $("failed").textContent = data.failed + " বার";
-  $("started").textContent = "গোনা শুরু: " + new Date(data.started * 1000).toLocaleString("en-GB");
-  if (!last) { if (!offline) live("প্রথম check চলছে", "warn"); return; }
+  $("failed").textContent = data.failed;
+  $("started").textContent = "Counting since " + new Date(data.started * 1000).toLocaleString("en-GB");
+  if (!last) { if (!offline) live("First check is running", "warn"); return; }
 
   const wait = data.next_at - now;
-  $("ago").textContent = Math.max(0, now - last.at).toFixed(1) + " সেকেন্ড";
-  $("next").textContent = offline ? "–" : wait > 0 ? wait.toFixed(1) + " সেকেন্ডে" : "এখন চলছে";
+  $("ago").textContent = Math.max(0, now - last.at).toFixed(1) + " s";
+  $("next").textContent = offline ? "–" : wait > 0 ? wait.toFixed(1) + " s" : "now";
   const gaps = data.recent.map((r) => r.gap).filter((g) => g !== null);
-  $("avg").textContent = gaps.length ? (gaps.reduce((a, b) => a + b) / gaps.length).toFixed(1) + " সেকেন্ড" : "–";
+  $("avg").textContent = gaps.length ? (gaps.reduce((a, b) => a + b) / gaps.length).toFixed(1) + " s" : "–";
   if (!offline) {
-    if (!last.ok) live("Check fail করেছে, আবার চেষ্টা করছে", "bad");
-    else if (wait < -30) live("অনেকক্ষণ check হয়নি", "bad");
-    else live("Bot check করছে", "ok");
+    if (!last.ok) live("Check failed, trying again", "bad");
+    else if (wait < -30) live("No check for a while", "bad");
+    else live("Bot is checking", "ok");
   }
   const good = data.recent.find((r) => r.ok);
   const [message, kind] = text[good ? good.status : "failed"];
@@ -199,7 +210,7 @@ function draw() {
   $("rows").dataset.n = data.count;
   $("rows").replaceChildren(...data.recent.slice(0, 20).map((r) => {
     const row = document.createElement("tr");
-    for (const value of ["#" + r.n, clock(r.at), r.gap === null ? "–" : r.gap.toFixed(1) + " সেকেন্ড", text[r.status][0]]) {
+    for (const value of ["#" + r.n, clock(r.at), r.gap === null ? "–" : r.gap.toFixed(1) + " s", text[r.status][0]]) {
       row.appendChild(document.createElement("td")).textContent = value;
     }
     if (!r.ok) row.className = "bad";
