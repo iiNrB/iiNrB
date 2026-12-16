@@ -1,6 +1,7 @@
 """A small live page that shows the bot checking: http://127.0.0.1:47614
 
-Only this PC can open it. It shows check numbers and times, nothing private.
+It listens on this PC only, but a Cloudflare tunnel may show it to friends, so
+nothing private (addresses, names, file paths) may ever go on it.
 A problem here must never stop the bot, so start() swallows its own errors.
 """
 

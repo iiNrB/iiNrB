@@ -107,3 +107,13 @@ Remove it with `install-autostart.ps1 -Remove`.
 
 The bot keeps the PC from falling asleep by itself. Closing the lid, shutting
 down or signing out still stops it.
+
+## Show the dashboard to friends
+
+```powershell
+cloudflared tunnel --no-autoupdate --url http://127.0.0.1:47614
+```
+
+It prints a public `https://....trycloudflare.com` address. Anyone with the
+address can look, nobody can change anything. The name can take a few minutes
+to work. Closing cloudflared ends the link, and the next start gives a new one.
