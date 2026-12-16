@@ -1,0 +1,60 @@
+# Copy this file to config.toml and edit it. config.toml itself is
+# git-ignored on purpose, since it will hold your real hall/date/time and
+# email address.
+
+[movie]
+title = "Avengers: Doomsday"
+title_aliases = ["Avengers Doomsday"]
+
+[target]
+# CHANGE ME: not decided yet. "Bashundhara City" below is only a placeholder
+# hall name copied from the original request -- fill in the real hall, date
+# and time window you want stage 3 to match against.
+hall = "Bashundhara City"
+date = "2026-12-18"          # YYYY-MM-DD
+time_window_start = "18:00"  # 24h HH:MM, start of the window you'd accept
+time_window_end = "23:00"    # 24h HH:MM, end of the window you'd accept
+
+[urls]
+# GUESSES ONLY -- never verified against the real site. Run
+# `python -m doomsday_bot inspect` against the real site and fix these
+# (and the detection code, if needed) from what it saves to inspect_out/.
+home = "https://www.star-cineplex.com/"
+movie_list = "https://www.star-cineplex.com/movies"
+movie_detail = "https://www.star-cineplex.com/movies/avengers-doomsday"
+booking_base = "https://www.star-cineplex.com/booking"
+
+[polling]
+min_interval_seconds = 10
+max_interval_seconds = 30
+backoff_initial_seconds = 30
+backoff_max_seconds = 900
+
+[email]
+to = "you@example.com"       # CHANGE ME
+from_name = "Doomsday Bot"
+daily_heartbeat_hour_local = 9
+timezone = "Asia/Dhaka"
+
+[browser]
+# Only used if render_js = true, and for autofill.
+# Run `playwright install chromium` once before using either.
+render_js = false                # CHANGE ME once `inspect` tells you if JS rendering is needed
+headless_for_render = true
+headless_for_autofill = false    # keep visible so you can see it stop before payment
+
+[autofill]
+# Off by default. Turn on only once you trust what it fills in -- it never
+# clicks anything that looks like a pay/confirm/checkout step; it stops and
+# leaves the browser open for you to finish and pay yourself.
+enabled = false
+
+[autofill.fields]
+# Label or placeholder text on the real booking page -> value to fill.
+# Left empty until the real page has been inspected.
+# "Full name" = "Your Name"
+# "Email" = "you@example.com"
+# "Phone" = "01XXXXXXXXX"
+
+[state]
+path = "state.json"
