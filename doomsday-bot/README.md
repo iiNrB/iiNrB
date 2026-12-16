@@ -13,7 +13,15 @@ alert stages:
    seat counts or price on that page.
 
 Each stage emails you once, then again only if that stage's snapshot
-changes.
+changes. Once booking is live, every alert starts with `BUY HERE: <link>`,
+the booking link found on the movie's page, so it is one tap from your
+phone's notification. On your PC the bot also opens that link in your
+browser when your showtime matches.
+
+**Speed:** polling is relaxed (10-30s) until Doomsday is listed, then
+switches to a 2-5s burst with 5s error retries, because tickets may sell
+out within ~30s. A keep-alive connection is reused between polls. Polling
+much faster than this risks the site blocking you.
 
 ## Status -- read this before trusting it
 

@@ -29,10 +29,16 @@ movie_detail = "https://starcineplex.com/movies/avengers-doomsday"
 booking_base = "https://starcineplex.com/booking"
 
 [polling]
+# Before Doomsday is listed: relaxed polling.
 min_interval_seconds = 10
 max_interval_seconds = 30
 backoff_initial_seconds = 30
 backoff_max_seconds = 900
+# Once it is listed, tickets can sell out in ~30s: poll every 2-5s and
+# retry errors after 5s. Going much faster risks the site blocking you.
+burst_min_interval_seconds = 2
+burst_max_interval_seconds = 5
+burst_backoff_initial_seconds = 5
 
 [email]
 to = "you@example.com"       # CHANGE ME

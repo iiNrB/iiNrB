@@ -22,6 +22,7 @@ from datetime import datetime
 from email.mime.text import MIMEText
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup
@@ -146,13 +147,15 @@ def send_email(cfg: dict, subject: str, body: str) -> None:
 # Fetching
 # --------------------------------------------------------------------------
 
+# One keep-alive session for the whole run: skips a fresh TCP+TLS handshake
+# on every poll, which matters once polling drops to a few seconds.
+_SESSION = requests.Session()
+_SESSION.headers["User-Agent"] = "Mozilla/5.0 (compatible; DoomsdayBot/0.1; personal use)"
+
+
 def fetch_html(url: str, render_js: bool = False, headless: bool = True, timeout: int = 20) -> str:
     if not render_js:
-        resp = requests.get(
-            url,
-            timeout=timeout,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; DoomsdayBot/0.1; personal use)"},
-        )
+        resp = _SESSION.get(url, timeout=timeout)
         resp.raise_for_status()
         return resp.text
 
@@ -297,10 +300,14 @@ def run_single_check(cfg: dict) -> dict[str, Optional[dict]]:
     if not results["stage1"]:
         return results
 
-    detail_html = fetch_html(cfg["urls"]["movie_detail"], render_js=render_js, headless=headless)
+    detail_url = cfg["urls"]["movie_detail"]
+    detail_html = fetch_html(detail_url, render_js=render_js, headless=headless)
     results["stage2"] = stage2_showtimes_live(detail_html, cfg)
     if not results["stage2"]:
         return results
+    results["stage2"]["booking_links"] = sorted(
+        {urljoin(detail_url, href) for href in results["stage2"]["booking_links"]}
+    )
 
     results["stage3"] = stage3_matching_showtime(detail_html, cfg)
     if not results["stage3"]:
@@ -310,7 +317,16 @@ def run_single_check(cfg: dict) -> dict[str, Optional[dict]]:
     return results
 
 
+def _buy_links(cfg: dict, results: dict[str, Optional[dict]]) -> list[str]:
+    links = list((results.get("stage2") or {}).get("booking_links", []))
+    fallback = cfg.get("urls", {}).get("booking_base")
+    if not links and fallback:
+        links = [fallback]
+    return links
+
+
 def process_results(cfg: dict, state: dict, results: dict[str, Optional[dict]]) -> dict:
+    buy_links = _buy_links(cfg, results) if results.get("stage2") else []
     for stage, data in results.items():
         if data is None:
             continue
@@ -320,14 +336,16 @@ def process_results(cfg: dict, state: dict, results: dict[str, Optional[dict]]) 
             continue  # already alerted for this exact snapshot
         state[key] = h
         subject = STAGE_SUBJECTS[stage]
+        # Buy link goes first, so it is one tap from the phone notification.
+        buy_block = "".join(f"BUY HERE: {link}\n" for link in buy_links)
         body = (
-            f"{subject}\n\n"
+            f"{buy_block}\n{subject}\n\n"
             f"Details:\n{json.dumps(data, indent=2, ensure_ascii=False)}\n\n"
             f"Checked at: {_now(cfg).isoformat()}"
         )
         send_email(cfg, subject, body)
         if stage == "stage3":
-            _maybe_open_booking_and_autofill(cfg, data)
+            _maybe_open_booking_and_autofill(cfg, buy_links[0] if buy_links else None)
     return state
 
 
@@ -351,12 +369,11 @@ def _maybe_send_heartbeat(cfg: dict, state: dict) -> dict:
 # Autofill (stops before payment, on purpose)
 # --------------------------------------------------------------------------
 
-def _maybe_open_booking_and_autofill(cfg: dict, stage3_data: dict) -> None:
+def _maybe_open_booking_and_autofill(cfg: dict, booking_url: Optional[str]) -> None:
     if os.environ.get("GITHUB_ACTIONS") == "true":
         LOG.info("Running in GitHub Actions: skipping browser auto-open/autofill (no GUI here).")
         return
 
-    booking_url = cfg.get("urls", {}).get("booking_base")
     if not booking_url:
         return
 
@@ -438,19 +455,19 @@ def _guard_against_payment_step(page) -> None:
 def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
     state = load_state(state_path)
     polling = cfg.get("polling", {})
-    backoff_initial = polling.get("backoff_initial_seconds", 30)
     backoff_max = polling.get("backoff_max_seconds", 900)
-    min_i = polling.get("min_interval_seconds", 10)
-    max_i = polling.get("max_interval_seconds", 30)
-
-    backoff = backoff_initial
+    # Once the movie is listed, tickets can open and sell out within ~30s,
+    # so poll in a short "burst" interval and recover from errors fast.
+    listed = bool(state.get("stage1_hash"))
+    backoff = _backoff_start(polling, listed)
     while True:
         try:
             results = run_single_check(cfg)
             state = process_results(cfg, state, results)
             state = _maybe_send_heartbeat(cfg, state)
             save_state(state_path, state)
-            backoff = backoff_initial
+            listed = results["stage1"] is not None
+            backoff = _backoff_start(polling, listed)
         except Exception:
             LOG.exception("Check failed; backing off %ss", backoff)
             if once:
@@ -461,7 +478,19 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
 
         if once:
             return
-        time.sleep(random.uniform(min_i, max_i))
+        time.sleep(_next_interval(polling, listed))
+
+
+def _next_interval(polling: dict, listed: bool) -> float:
+    if listed:
+        return random.uniform(polling.get("burst_min_interval_seconds", 2), polling.get("burst_max_interval_seconds", 5))
+    return random.uniform(polling.get("min_interval_seconds", 10), polling.get("max_interval_seconds", 30))
+
+
+def _backoff_start(polling: dict, listed: bool) -> float:
+    if listed:
+        return polling.get("burst_backoff_initial_seconds", 5)
+    return polling.get("backoff_initial_seconds", 30)
 
 
 # --------------------------------------------------------------------------
