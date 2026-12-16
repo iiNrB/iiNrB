@@ -105,6 +105,8 @@ PAGE = """<!doctype html>
   li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 16px; padding:8px 0; border-bottom:1px solid var(--line); }
   li:last-child { border-bottom:0; padding-bottom:0 }
   .state { font-weight:600; } .none { color:var(--dim); font-weight:400; }
+  .seats { color:var(--dim); font-size:14px; margin-left:10px; }
+  .best { flex-basis:100%; font-size:15px; font-variant-numeric:tabular-nums; }
   .booking { flex-basis:100%; color:var(--dim); font-size:14px; overflow-wrap:anywhere; }
   .booking a { color:inherit; } .released .booking a { color:var(--ok); }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:14px; }
@@ -147,7 +149,7 @@ PAGE = """<!doctype html>
   <section class="card">
     <div class="label">Halls being watched, best first</div>
     <ul id="halls"></ul>
-    <p class="label" style="margin:12px 0 0">Until a hall is released, its link opens the branch page. After that it opens the seats directly.</p>
+    <p class="label" style="margin:12px 0 0">Until a hall is released, its link opens the branch page. After that it opens the seats directly. Seats are listed in groups that sit side by side.</p>
   </section>
 
   <section class="card">
@@ -199,12 +201,24 @@ function drawHalls() {
   $("halls").replaceChildren(...data.halls.map((hall) => {
     const item = document.createElement("li"), state = document.createElement("span");
     const [message, kind] = hallText[hall.status];
-    item.appendChild(document.createElement("span")).textContent = hall.name;
+    const name = item.appendChild(document.createElement("span"));
+    name.textContent = hall.name;
+    if (hall.total) {
+      const seats = name.appendChild(document.createElement("span"));
+      seats.className = "seats";
+      seats.textContent = hall.free === null ? `${hall.total} seats` : `${hall.free} of ${hall.total} seats free`;
+    }
     item.className = hall.status;
     state.className = "state " + kind;
     state.textContent = message;
     if (hall.url) state.textContent += ", " + hall.when;
     item.appendChild(state);
+    const best = item.appendChild(document.createElement("div"));
+    best.className = "best";
+    const groups = (hall.best || []).map((g) => g.join(" "));
+    const label = hall.url ? "Best seats free now: " : "Best seats to aim for: ";
+    if (groups.length) best.textContent = label + groups.join(",  ");
+    else best.textContent = hall.status === "released" ? "Best seats: " + (hall.best ? "none side by side" : "loading…") : "";
     const url = hall.url || hall.branch_url;
     if (url) {
       const booking = item.appendChild(document.createElement("div"));

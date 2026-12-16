@@ -732,6 +732,27 @@ def _warn_if_blind(cfg: dict, state: dict, failing_for: float, exc: Exception) -
         LOG.exception("Could not send the warning email either")
 
 
+_BEST_SEATS: dict[str, tuple[float, list[list[str]]]] = {}
+_BEST_SEATS_PAUSED_UNTIL = 0.0
+
+
+def _add_best_seats(cfg: dict, halls: list[dict]) -> None:
+    """Live best seats for the dashboard. One seat map per check, oldest first,
+    and only after the alerts went out, so this never holds them up."""
+    global _BEST_SEATS_PAUSED_UNTIL
+    released = [h for h in halls if h["show_id"]]
+    if released and time.monotonic() > _BEST_SEATS_PAUSED_UNTIL:
+        show_id = min((h["show_id"] for h in released), key=lambda i: _BEST_SEATS.get(i, (0.0, []))[0])
+        try:
+            _BEST_SEATS[show_id] = (time.monotonic(), api.best_seats(_CINEPLEX.availability(show_id), cfg))
+        except Exception as e:
+            LOG.warning("Seat map for the dashboard failed (%s); pausing it for a minute", e)
+            _BEST_SEATS_PAUSED_UNTIL = time.monotonic() + 60
+    for h in released:
+        if h["show_id"] in _BEST_SEATS:
+            h["best"] = _BEST_SEATS[h["show_id"]][1]
+
+
 def _board_status(results: dict) -> str:
     for stage, status in (("stage3", "open"), ("stage2", "other"), ("stage1", "waiting")):
         if results.get(stage):
@@ -805,8 +826,10 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
         if time.monotonic() - last_ok_log > 600:  # a sign of life every 10 minutes
             last_ok_log = time.monotonic()
             LOG.info("Check %d ok: %s", checks, ", ".join(s for s, d in results.items() if d) or "not listed")
+        halls = (results["stage1"] or {}).get("_halls") or []
+        _add_best_seats(cfg, halls)
         wait = _next_interval(polling, listed)
-        board.record(began, True, _board_status(results), wait, (results["stage1"] or {}).get("_halls"))
+        board.record(began, True, _board_status(results), wait, halls)
         time.sleep(wait)
 
 

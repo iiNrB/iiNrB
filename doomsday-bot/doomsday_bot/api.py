@@ -8,8 +8,10 @@ alone on purpose: the person does that part in their own browser.
 
 from __future__ import annotations
 
+import json
 from collections import OrderedDict
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 API = "https://api.kichole.com"
@@ -130,6 +132,31 @@ def match_shows(
     return [s for _, s in sorted(ranked, key=lambda r: r[0])]
 
 
+def hall_plan(name: str) -> dict:
+    """Every seat of a hall, all shown as free: for before its tickets open.
+
+    hall_seats.json was read on 2026-12-16 from other films' shows there.
+    """
+    if not _PLANS:
+        raw = json.loads(Path(__file__).with_name("hall_seats.json").read_text(encoding="utf-8"))
+        for place, seats in raw.items():
+            branch, _, screen = place.partition("|")
+            keys = ("row", "column", "label", "category", "wheelchair")
+            _PLANS.append(
+                {"branch": branch, "screen": screen, "seats": [dict(zip(keys, s), status="Available") for s in seats]}
+            )
+    return next((p for p in _PLANS if _fits(name.lower(), p)), {"seats": []})
+
+
+_PLANS: list[dict] = []
+
+
+def best_seats(avail: dict, cfg: dict, how_many: int = 10) -> list[list[str]]:
+    """About ten seats, in groups of [seats].count side by side, best first."""
+    count = max(1, int(cfg.get("seats", {}).get("count", 2)))
+    return pick_seats(avail, cfg, max_groups=max(1, how_many // count))
+
+
 def hall_status(
     shows: list[dict], cfg: dict, now: Optional[datetime] = None, branch_pages: Optional[dict] = None
 ) -> list[dict]:
@@ -149,6 +176,7 @@ def hall_status(
             status = "not_released"
         best = free[0] if free else None
         branch = name.partition(":")[0].strip().lower()
+        plan = hall_plan(name)
         out.append(
             {
                 "name": name,
@@ -156,6 +184,10 @@ def hall_status(
                 "url": best["url"] if best else None,
                 "branch_url": next((u for b, u in (branch_pages or {}).items() if branch in b.lower()), None),
                 "when": f"{best['date']} {best['time']}" if best else None,
+                "show_id": best["id"] if best else None,
+                "free": best["available"] if best else None,
+                "total": best["total"] if best else len(plan["seats"]) or None,
+                "best": None if best else best_seats(plan, cfg),
             }
         )
     return out
@@ -188,7 +220,8 @@ def pick_seats(avail: dict, cfg: dict, max_groups: int = 8) -> list[list[str]]:
         if rows_wanted:
             row_cost = rows_wanted.index(row.upper()) * 0.15
         else:
-            row_cost = abs(i / max(len(order) - 1, 1) - depth) * 2
+            off = i / max(len(order) - 1, 1) - depth
+            row_cost = off * 2 if off > 0 else -off * 3  # too close to the screen is worse than too far
         free = sorted(
             (
                 s
