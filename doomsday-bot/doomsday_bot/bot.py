@@ -33,6 +33,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from . import api
+from .dashboard import Dashboard
 
 try:
     import tomllib
@@ -730,6 +731,19 @@ def _warn_if_blind(cfg: dict, state: dict, failing_for: float, exc: Exception) -
         LOG.exception("Could not send the warning email either")
 
 
+def _board_status(results: dict) -> str:
+    for stage, status in (("stage3", "open"), ("stage2", "other"), ("stage1", "waiting")):
+        if results.get(stage):
+            return status
+    return "unlisted"
+
+
+def _board_target(cfg: dict) -> str:
+    t = api.targets(cfg)
+    places = ", ".join(x.title() for x in t["halls"] + t["screens"]) or "any hall"
+    return f"{places} | {', '.join(t['dates']) or 'any date'} | {t['start']}-{t['end']}"
+
+
 def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
     lock = None if once else _single_instance_lock()
     if not once:
@@ -747,7 +761,11 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
     failing_since: Optional[float] = None
     checks = 0
     last_ok_log = float("-inf")
+    board = Dashboard(cfg["movie"]["title"], _board_target(cfg))
+    if not once:
+        board.start()
     while True:
+        began = time.time()
         try:
             results = run_single_check(cfg)
             failing_since = None
@@ -768,6 +786,7 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
                 raise
             wait = _retry_wait(e, backoff)
             LOG.warning("Check failed (%s); next try in %.0fs", e, wait)
+            board.record(began, False, "failed", wait)
             failing_since = failing_since or time.monotonic()
             _warn_if_blind(cfg, state, time.monotonic() - failing_since, e)
             time.sleep(wait)
@@ -781,7 +800,9 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
         if time.monotonic() - last_ok_log > 600:  # a sign of life every 10 minutes
             last_ok_log = time.monotonic()
             LOG.info("Check %d ok: %s", checks, ", ".join(s for s, d in results.items() if d) or "not listed")
-        time.sleep(_next_interval(polling, listed))
+        wait = _next_interval(polling, listed)
+        board.record(began, True, _board_status(results), wait)
+        time.sleep(wait)
 
 
 def _next_interval(polling: dict, listed: bool) -> float:

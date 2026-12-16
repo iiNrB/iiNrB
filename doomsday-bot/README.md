@@ -61,6 +61,11 @@ which rows) and `[email].to`.
 Without a Gmail login the bot still runs: it beeps, opens the seat page and
 writes each alert to `alerts.log` instead of emailing it.
 
+## Live dashboard
+
+While the bot runs, open <http://127.0.0.1:47614> on the same PC: check number,
+time of each check, seconds between them, and whether tickets are open.
+
 ## Commands
 
 ```powershell
