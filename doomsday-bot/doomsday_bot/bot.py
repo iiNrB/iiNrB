@@ -746,6 +746,7 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
     backoff = _backoff_start(polling, listed)
     failing_since: Optional[float] = None
     checks = 0
+    last_ok_log = float("-inf")
     while True:
         try:
             results = run_single_check(cfg)
@@ -777,7 +778,8 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
         if once:
             return
         checks += 1
-        if checks % 200 == 1:
+        if time.monotonic() - last_ok_log > 600:  # a sign of life every 10 minutes
+            last_ok_log = time.monotonic()
             LOG.info("Check %d ok: %s", checks, ", ".join(s for s, d in results.items() if d) or "not listed")
         time.sleep(_next_interval(polling, listed))
 
