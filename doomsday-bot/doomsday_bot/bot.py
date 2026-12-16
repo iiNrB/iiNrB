@@ -1,10 +1,11 @@
 """Core logic for the Avengers: Doomsday / Star Cineplex ticket-alert bot.
 
-Detection is text-based (not fixed CSS selectors) because the real page
-structure of star-cineplex.com has not been observed by whoever last ran
-`inspect` — only against a local mock site. Treat the URLs in
-config.example.toml as guesses until `inspect` has been run against the
-real site and the output reviewed.
+Two ways to read the site:
+* source = "api" (default): the public JSON API behind starcineplex.com, see
+  api.py and SITE_NOTES.md. Checked against the real site on 2026-12-16.
+* source = "html": the older text-based page detection, kept as a fallback.
+  The real pages build their showtimes in the browser, so this mode needs
+  render_js = true and has not been verified for showtimes.
 """
 
 from __future__ import annotations
@@ -16,6 +17,10 @@ import os
 import random
 import re
 import smtplib
+import socket
+import subprocess
+import sys
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,6 +31,8 @@ from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup
+
+from . import api
 
 try:
     import tomllib
@@ -122,11 +129,30 @@ def _now(cfg: dict) -> datetime:
 # Email
 # --------------------------------------------------------------------------
 
-def send_email(cfg: dict, subject: str, body: str) -> None:
-    user = os.environ.get("BOT_EMAIL_USER")
-    pw = os.environ.get("BOT_EMAIL_PASS")
+KEYRING_SERVICE = "doomsday-bot"
+
+
+def get_credentials() -> tuple[str, str]:
+    """Environment first, then Windows Credential Manager (see set-password)."""
+    user, pw = os.environ.get("BOT_EMAIL_USER"), os.environ.get("BOT_EMAIL_PASS")
+    if not (user and pw):
+        try:
+            import keyring
+
+            user = keyring.get_password(KEYRING_SERVICE, "user")
+            pw = keyring.get_password(KEYRING_SERVICE, "app-password")
+        except Exception:
+            LOG.debug("No keyring available", exc_info=True)
     if not user or not pw:
-        raise RuntimeError("BOT_EMAIL_USER / BOT_EMAIL_PASS are not set in the environment")
+        raise RuntimeError("No Gmail login found. Run: python -m doomsday_bot set-password")
+    return user, pw
+
+
+def send_email(cfg: dict, subject: str, body: str) -> None:
+    if cfg.get("dry_run"):
+        print(f"\n----- EMAIL (dry run, not sent) -----\nSubject: {subject}\n\n{body}\n-----", flush=True)
+        return
+    user, pw = get_credentials()
 
     to_addr = cfg["email"]["to"]
     from_name = cfg["email"].get("from_name", "Doomsday Bot")
@@ -289,7 +315,74 @@ def stage4_seats_and_price(html: str, cfg: dict) -> Optional[dict]:
 # One check cycle
 # --------------------------------------------------------------------------
 
+def _get_json(url: str) -> Any:
+    resp = _SESSION.get(url, timeout=15)
+    resp.raise_for_status()
+    return resp.json()
+
+
+_CINEPLEX = api.Cineplex(_get_json)
+_LAST_MOVIE_CHECK = 0.0
+
+
+def _seat_band(show: dict) -> str:
+    """Coarse on purpose: exact counts change every few seconds."""
+    left, total = show["available"], show["total"]
+    if left is None or not total:
+        return "unknown"
+    if left == 0:
+        return "SOLD OUT"
+    for limit, name in ((0.1, "under 10% left"), (0.25, "under 25% left"), (0.5, "under half left")):
+        if left / total < limit:
+            return name
+    return "over half left"
+
+
+def run_api_check(cfg: dict) -> dict[str, Optional[dict]]:
+    """Same four stages, from the JSON API. Normally one small request per check.
+
+    Keys starting with "_" are for the alert only and are not part of the
+    snapshot, so they never cause a repeat email.
+    """
+    global _LAST_MOVIE_CHECK
+    results: dict[str, Optional[dict]] = {"stage1": None, "stage2": None, "stage3": None, "stage4": None}
+
+    refresh = not _LAST_MOVIE_CHECK or time.monotonic() - _LAST_MOVIE_CHECK > 600
+    try:
+        movie = _CINEPLEX.movie(cfg["movie"]["slug"], refresh=refresh)
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404:
+            return results  # not listed yet
+        raise
+    if refresh:
+        _LAST_MOVIE_CHECK = time.monotonic()
+    results["stage1"] = {"title": api._en(movie["title"]), "release_date_bd": movie.get("localReleaseDate")}
+
+    shows = _CINEPLEX.shows(movie["id"])
+    if not shows:
+        return results
+    days = sorted({(s["date"], s["branch"], "on sale" if s["status"].lower() == "selling" else s["status"]) for s in shows})
+    results["stage2"] = {"shows": [" | ".join(d) for d in days]}
+
+    matches = api.match_shows(shows, cfg, _now(cfg), include_full=True)
+    if not matches:
+        return results
+    free = [s for s in matches if api.is_selling(s)]
+    if free:
+        results["stage3"] = {
+            "matches": [{k: s[k] for k in ("branch", "screen", "date", "time", "format", "url")} for s in free],
+            "_shows": free,
+        }
+    # Stage 4 also lists full shows, so a seat that comes back is reported.
+    results["stage4"] = {
+        "seats": [f"{s['date']} {s['time']} {s['branch']} {s['screen']}: {_seat_band(s)}, Tk {s['prices']}" for s in matches]
+    }
+    return results
+
+
 def run_single_check(cfg: dict) -> dict[str, Optional[dict]]:
+    if cfg.get("source", "api") == "api":
+        return run_api_check(cfg)
     render_js = cfg.get("browser", {}).get("render_js", False)
     headless = cfg.get("browser", {}).get("headless_for_render", True)
 
@@ -325,27 +418,77 @@ def _buy_links(cfg: dict, results: dict[str, Optional[dict]]) -> list[str]:
     return links
 
 
+def _public(data: Any) -> Any:
+    return {k: v for k, v in data.items() if not k.startswith("_")} if isinstance(data, dict) else data
+
+
+_EMAIL_RETRY_AT = 0.0
+
+
 def process_results(cfg: dict, state: dict, results: dict[str, Optional[dict]]) -> dict:
-    buy_links = _buy_links(cfg, results) if results.get("stage2") else []
+    global _EMAIL_RETRY_AT
+    fresh = {}
     for stage, data in results.items():
-        if data is None:
-            continue
-        key = f"{stage}_hash"
-        h = snapshot_hash(data)
-        if state.get(key) == h:
-            continue  # already alerted for this exact snapshot
-        state[key] = h
-        subject = STAGE_SUBJECTS[stage]
+        if data is not None:
+            h = snapshot_hash(_public(data))
+            if state.get(f"{stage}_hash") != h:
+                fresh[stage] = h
+    if "stage3" in fresh and cfg.get("source", "api") == "api":
+        # Only a show not mailed before counts; one selling out must not re-alert.
+        ids = [s["id"] for s in results["stage3"]["_shows"]]
+        if set(ids) <= set(state.get("mailed_shows", [])):
+            del fresh["stage3"]
+    if "stage4" in fresh:
+        if "stage3" in fresh:  # the match email already says it all
+            state["stage4_hash"] = fresh.pop("stage4")
+            state["stage4_at"] = time.time()
+        elif time.time() - state.get("stage4_at", 0) < 300:  # at most one seat update per 5 minutes
+            del fresh["stage4"]
+    if not fresh:
+        return state
+
+    # Speed first: get the seat page on screen before any (slow) email goes out.
+    # While email is failing this still runs, but only for shows not seen yet.
+    waiting = time.monotonic() < _EMAIL_RETRY_AT
+    seat_note = ""
+    if "stage3" in fresh:
+        ids = {s["id"] for s in results["stage3"].get("_shows", [])}
+        seen = set(state.get("seen_shows", []))
+        if not waiting or ids - seen:
+            seat_note = _open_best_show(cfg, state, results["stage3"])
+            state["seen_shows"] = sorted(ids | seen)
+    if waiting:
+        return state
+
+    if cfg.get("source", "api") == "api":
+        buy_links = [s["url"] for s in (results.get("stage3") or {}).get("_shows", [])][:5]
+        if not buy_links and results.get("stage2"):
+            buy_links = [f"{api.SITE}/movies/{cfg['movie']['slug']}"]
+    else:
+        buy_links = _buy_links(cfg, results) if results.get("stage2") else []
+
+    for stage in sorted(fresh, key=lambda s: s != "stage3"):  # the most urgent one is mailed first
+        subject = STAGE_SUBJECTS[stage].replace("Avengers: Doomsday", cfg["movie"]["title"])
         # Buy link goes first, so it is one tap from the phone notification.
         buy_block = "".join(f"BUY HERE: {link}\n" for link in buy_links)
         body = (
-            f"{buy_block}\n{subject}\n\n"
-            f"Details:\n{json.dumps(data, indent=2, ensure_ascii=False)}\n\n"
-            f"Checked at: {_now(cfg).isoformat()}"
+            f"{buy_block}\n{subject}\n\n{seat_note if stage == 'stage3' else ''}"
+            f"Details:\n{json.dumps(_public(results[stage]), indent=2, ensure_ascii=False)}\n\n"
+            f"Checked at: {_now(cfg).isoformat(timespec='seconds')}"
         )
-        send_email(cfg, subject, body)
+        try:
+            send_email(cfg, subject, body)
+        except Exception:
+            # Not marked as sent, so it is retried; polling goes on meanwhile.
+            LOG.exception("Email failed, trying again later: %s", subject)
+            _EMAIL_RETRY_AT = time.monotonic() + 60
+            return state
+        state[f"{stage}_hash"] = fresh[stage]
+        if stage == "stage4":
+            state["stage4_at"] = time.time()
         if stage == "stage3":
-            _maybe_open_booking_and_autofill(cfg, buy_links[0] if buy_links else None)
+            mailed = {s["id"] for s in results["stage3"].get("_shows", [])}
+            state["mailed_shows"] = sorted(mailed | set(state.get("mailed_shows", [])))
     return state
 
 
@@ -355,7 +498,7 @@ def _maybe_send_heartbeat(cfg: dict, state: dict) -> dict:
     last = state.get("last_heartbeat")
     last_dt = datetime.fromisoformat(last) if last else None
     already_today = last_dt is not None and last_dt.date() == now.date()
-    if now.hour == hour and not already_today:
+    if now.hour >= hour and not already_today:
         send_email(
             cfg,
             "Doomsday bot -- still watching",
@@ -366,7 +509,81 @@ def _maybe_send_heartbeat(cfg: dict, state: dict) -> dict:
 
 
 # --------------------------------------------------------------------------
-# Autofill (stops before payment, on purpose)
+# Seat page: opened in the person's own browser, seats pre-selected by the
+# small extension in chrome-helper/. Nothing here holds a seat or pays.
+# --------------------------------------------------------------------------
+
+def _open_best_show(cfg: dict, state: dict, stage3: Optional[dict]) -> str:
+    shows = (stage3 or {}).get("_shows") or []
+    if not shows:  # html mode
+        _maybe_open_booking_and_autofill(cfg, cfg.get("urls", {}).get("booking_base"))
+        return ""
+
+    best, groups = shows[0], []
+    for show in shows[:3]:  # first match that still has enough seats together
+        try:
+            groups = api.pick_seats(_CINEPLEX.availability(show["id"]), cfg)
+        except Exception:
+            LOG.exception("Could not read the seat map of %s", show["url"])
+            groups = []
+        if groups:
+            best = show
+            break
+
+    opened = state.setdefault("opened_shows", [])
+    if best["id"] not in opened and os.environ.get("GITHUB_ACTIONS") != "true":
+        opened.append(best["id"])
+        if cfg.get("browser", {}).get("auto_open", True):
+            open_in_browser(best["url"] + pick_hash(groups))
+        if cfg.get("browser", {}).get("alarm", True):
+            threading.Thread(target=_alarm, daemon=True).start()
+
+    lines = [
+        f"Best match: {best['branch']}, {best['screen']}, {best['date']} {best['time']} {best['format']}",
+        best["url"],
+    ]
+    if groups:
+        lines.append("Best seats right now: " + "  or  ".join(", ".join(g) for g in groups[:4]))
+    else:
+        lines.append("No free seats side by side were found; pick by hand.")
+    lines.append(
+        "Your part: sign in, press Continue, pass the security check, pay. "
+        f"The seats are held for {best['hold_minutes']} minutes after you press Continue."
+    )
+    return "\n".join(lines) + "\n\n"
+
+
+def pick_hash(groups: list[list[str]]) -> str:
+    return "#pick=" + "|".join(",".join(g) for g in groups) if groups else ""
+
+
+def open_in_browser(url: str) -> None:
+    """Chrome if it is installed (the helper extension lives there), else the default browser."""
+    LOG.info("Opening %s", url)
+    for root in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData"):
+        base = os.environ.get(root)
+        exe = Path(base) / "Google/Chrome/Application/chrome.exe" if base else None
+        if exe and exe.exists():
+            subprocess.Popen([str(exe), url])
+            return
+    import webbrowser
+
+    webbrowser.open(url)
+
+
+def _alarm() -> None:
+    try:
+        import winsound
+
+        for _ in range(12):
+            winsound.Beep(1200, 350)
+            winsound.Beep(900, 350)
+    except Exception:
+        LOG.debug("No alarm sound here", exc_info=True)
+
+
+# --------------------------------------------------------------------------
+# Autofill (html mode only; stops before payment, on purpose)
 # --------------------------------------------------------------------------
 
 def _maybe_open_booking_and_autofill(cfg: dict, booking_url: Optional[str]) -> None:
@@ -452,7 +669,56 @@ def _guard_against_payment_step(page) -> None:
 # Polling loop
 # --------------------------------------------------------------------------
 
+def _keep_pc_awake() -> None:
+    """Stops idle sleep while this process runs. Closing the lid still sleeps."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+
+
+def _single_instance_lock() -> Optional[socket.socket]:
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", 47613))
+        return sock
+    except OSError:
+        sock.close()
+        return None
+
+
+def _retry_wait(exc: Exception, backoff: float) -> float:
+    """Ease off properly when the site itself says so."""
+    resp = getattr(exc, "response", None)
+    if resp is not None and resp.status_code in (401, 403, 429):
+        after = resp.headers.get("Retry-After", "")
+        return max(backoff, float(after) if after.isdigit() else 60)
+    return backoff + random.uniform(0, backoff * 0.2)
+
+
+def _warn_if_blind(cfg: dict, state: dict, failing_for: float, exc: Exception) -> None:
+    """A silent bot is worse than none: say so after 5 bad minutes, at most every 6 hours."""
+    if failing_for < 300 or time.time() - state.get("last_blind_warning", 0) < 6 * 3600:
+        return
+    state["last_blind_warning"] = time.time()
+    try:
+        send_email(
+            cfg,
+            "Doomsday bot CANNOT SEE the site -- check tickets yourself",
+            f"{api.SITE}/movies/{cfg['movie'].get('slug', '')}\n\nEvery check has failed for 5 minutes. "
+            f"Last error: {exc}\nIt keeps trying.",
+        )
+    except Exception:
+        LOG.exception("Could not send the warning email either")
+
+
 def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
+    lock = None if once else _single_instance_lock()
+    if not once:
+        if lock is None:
+            LOG.info("The bot is already running; nothing to do.")
+            return
+        _keep_pc_awake()
     state = load_state(state_path)
     polling = cfg.get("polling", {})
     backoff_max = polling.get("backoff_max_seconds", 900)
@@ -460,24 +726,41 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
     # so poll in a short "burst" interval and recover from errors fast.
     listed = bool(state.get("stage1_hash"))
     backoff = _backoff_start(polling, listed)
+    failing_since: Optional[float] = None
+    checks = 0
     while True:
         try:
             results = run_single_check(cfg)
+            failing_since = None
+            before = json.dumps(state, default=str)
             state = process_results(cfg, state, results)
-            state = _maybe_send_heartbeat(cfg, state)
-            save_state(state_path, state)
             listed = results["stage1"] is not None
             backoff = _backoff_start(polling, listed)
-        except Exception:
-            LOG.exception("Check failed; backing off %ss", backoff)
+            if not once:
+                try:
+                    state = _maybe_send_heartbeat(cfg, state)
+                except Exception:
+                    LOG.exception("Daily email failed")
+                    state["last_heartbeat"] = _now(cfg).isoformat()
+            if json.dumps(state, default=str) != before:
+                save_state(state_path, state)
+        except Exception as e:
             if once:
                 raise
-            time.sleep(backoff + random.uniform(0, backoff * 0.2))
-            backoff = min(backoff * 2, backoff_max)
+            wait = _retry_wait(e, backoff)
+            LOG.warning("Check failed (%s); next try in %.0fs", e, wait)
+            failing_since = failing_since or time.monotonic()
+            _warn_if_blind(cfg, state, time.monotonic() - failing_since, e)
+            time.sleep(wait)
+            # Once listed, never wait long: that is when a slot is easily missed.
+            backoff = min(backoff * 2, 60 if listed else backoff_max)
             continue
 
         if once:
             return
+        checks += 1
+        if checks % 200 == 1:
+            LOG.info("Check %d ok: %s", checks, ", ".join(s for s, d in results.items() if d) or "not listed")
         time.sleep(_next_interval(polling, listed))
 
 
@@ -496,6 +779,39 @@ def _backoff_start(polling: dict, listed: bool) -> float:
 # --------------------------------------------------------------------------
 # CLI command implementations
 # --------------------------------------------------------------------------
+
+def cmd_set_password() -> None:
+    """Stores the Gmail login in Windows Credential Manager, never in a file."""
+    import getpass
+
+    import keyring
+
+    user = input("Gmail address to send alerts from: ").strip()
+    pw = getpass.getpass("Gmail app password, 16 letters (typing stays hidden): ").replace(" ", "")
+    if not user or not pw:
+        print("Nothing saved.")
+        return
+    keyring.set_password(KEYRING_SERVICE, "user", user)
+    keyring.set_password(KEYRING_SERVICE, "app-password", pw)
+    print("Saved in Windows Credential Manager as 'doomsday-bot'.")
+
+
+def cmd_shows(cfg: dict) -> None:
+    """What the bot sees right now, and which seats it would choose."""
+    movie = _CINEPLEX.movie(cfg["movie"]["slug"])
+    shows = _CINEPLEX.shows(movie["id"])
+    matches = api.match_shows(shows, cfg, _now(cfg))
+    print(f"{api._en(movie['title'])}: {len(shows)} live shows, {len(matches)} match your [target]")
+    for s in matches[:10]:
+        print(
+            f"  {s['date']} {s['time']} {s['format']:3} {s['branch']}, {s['screen']}: "
+            f"{s['available']} of {s['total']} free, Tk {s['prices']}"
+        )
+    if matches:
+        groups = api.pick_seats(_CINEPLEX.availability(matches[0]["id"]), cfg)
+        print("Seats for the first one:", "  or  ".join(", ".join(g) for g in groups) or "none side by side")
+        print(matches[0]["url"] + pick_hash(groups))
+
 
 def cmd_inspect(cfg: dict) -> None:
     out_dir = Path("inspect_out")
@@ -549,6 +865,8 @@ def cmd_test_email(cfg: dict) -> None:
     print("Test email sent -- check your inbox (and spam folder).")
 
 
-def cmd_run(cfg: dict, once: bool) -> None:
+def cmd_run(cfg: dict, once: bool, dry_run: bool = False) -> None:
+    if dry_run:
+        cfg["dry_run"] = True
     state_path = Path(cfg.get("state", {}).get("path", "state.json"))
     run_loop(cfg, state_path, once=once)

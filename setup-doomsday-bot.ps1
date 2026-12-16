@@ -5,7 +5,7 @@ Run this from the folder that contains the doomsday-bot\ directory
 (e.g. right after cloning this repo). It copies the bot into
 Desktop\doomsday-bot, creates a virtualenv, installs dependencies,
 installs the Playwright browser, creates config.toml from the example,
-and asks for your Gmail app password.
+and asks for your Gmail app password (kept in Windows Credential Manager).
 #>
 
 $ErrorActionPreference = "Stop"
@@ -43,21 +43,13 @@ if (-not (Test-Path "config.toml")) {
     Write-Host "Created config.toml from the example -- edit it now: movie hall, date, time window, and the Star Cineplex URLs."
 }
 
-if (-not $env:BOT_EMAIL_USER) {
-    $env:BOT_EMAIL_USER = Read-Host "Gmail address to send alerts FROM"
-}
-if (-not $env:BOT_EMAIL_PASS) {
-    $secure = Read-Host "Gmail app password (16 chars, from Google Account > Security > App passwords)" -AsSecureString
-    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-    $env:BOT_EMAIL_PASS = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
-}
+Write-Host ""
+Write-Host "Type your Gmail login. It is kept in Windows Credential Manager, not in a file."
+python -m doomsday_bot set-password
 
 Write-Host ""
-Write-Host "Setup done. BOT_EMAIL_USER/BOT_EMAIL_PASS are set for this PowerShell session only --"
-Write-Host "set them again next time you open a new window, or store them as permanent env vars yourself."
-Write-Host ""
-Write-Host "From $dest, with the venv active, now run:"
+Write-Host "Setup done. Next, from $dest with the venv active:"
 Write-Host "  python -m doomsday_bot test-email"
-Write-Host "  python -m doomsday_bot inspect"
-Write-Host "  python -m doomsday_bot run"
+Write-Host "  python -m doomsday_bot shows"
+Write-Host "  powershell -ExecutionPolicy Bypass -File install-autostart.ps1"
+Write-Host "Then load chrome-helper\ in Chrome once (see README.md)."

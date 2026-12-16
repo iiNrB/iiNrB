@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Doomsday seat helper",
+  "version": "1.0",
+  "description": "Pre-selects the seats the bot chose on a Star Cineplex seat map. Never presses Continue and never pays.",
+  "content_scripts": [
+    {
+      "matches": ["https://starcineplex.com/shows/*"],
+      "js": ["pick.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

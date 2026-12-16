@@ -5,3 +5,4 @@ config.toml
 state.json
 inspect_out/
 .env
+*.log*

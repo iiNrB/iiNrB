@@ -2,31 +2,38 @@
 # git-ignored on purpose, since it will hold your real hall/date/time and
 # email address.
 
+# "api" = the JSON behind starcineplex.com (checked on the real site).
+# "html" = older page-text detection, only a fallback.
+source = "api"
+
 [movie]
+slug = "avengers-doomsday"   # last part of starcineplex.com/movies/<slug>
 title = "Avengers: Doomsday"
 title_aliases = ["Avengers Doomsday"]
 
 [target]
-# CHANGE ME: not decided yet. "Bashundhara City" below is only a placeholder
-# hall name copied from the original request -- fill in the real hall, date
-# and time window you want stage 3 to match against.
-hall = "Bashundhara City"
-date = "2026-12-18"          # YYYY-MM-DD
-time_window_start = "18:00"  # 24h HH:MM, start of the window you'd accept
-time_window_end = "23:00"    # 24h HH:MM, end of the window you'd accept
+# CHANGE ME. Lists are in order of preference. Any part of the branch name
+# works: "Bashundhara", "Shimanto Shambhar", "SKS", "Sony", "Military Museum",
+# "Centrepoint" (Uttara), "Narayanganj", "Bali Arcade", "Finlay".
+halls = ["Bashundhara"]
+dates = ["2026-12-18", "2026-12-19"]   # YYYY-MM-DD
+time_window_start = "10:00"            # 24h HH:MM
+time_window_end = "22:00"
+# formats = ["3D"]                     # leave out to accept 2D and 3D
+# screens = ["Hall 6 (Atmos)"]         # leave out to accept any screen
+
+[seats]
+count = 2          # seats side by side (the site allows 10 per order)
+depth = 0.6        # 0 = row next to the screen, 1 = back row
+# rows = ["G", "H", "F"]               # only these rows, best first
+# classes = ["premium"]                # premium, semi-recliner, vip ...
 
 [urls]
-# home/domain confirmed real (starcineplex.com resolves, has a valid cert,
-# and cineplexbd.com redirects to it -- star-cineplex.com with a hyphen,
-# used here before, does not exist). The specific paths below (movies,
-# movie_detail, booking) are still GUESSES -- the site's own bot-protection
-# returned 403 to this sandbox before any page content could be seen. Run
-# `python -m doomsday_bot inspect` from your own PC/network and fix these
-# (and the detection code, if needed) from what it saves to inspect_out/.
+# Used by `inspect` and by source = "html".
 home = "https://starcineplex.com/"
-movie_list = "https://starcineplex.com/movies"
+movie_list = "https://starcineplex.com/"
 movie_detail = "https://starcineplex.com/movies/avengers-doomsday"
-booking_base = "https://starcineplex.com/booking"
+booking_base = "https://starcineplex.com/showtimes"
 
 [polling]
 # Before Doomsday is listed: relaxed polling.
@@ -47,6 +54,8 @@ daily_heartbeat_hour_local = 9
 timezone = "Asia/Dhaka"
 
 [browser]
+auto_open = true     # open the seat page in Chrome when a show matches
+alarm = true         # beep for a few seconds too
 # Only used if render_js = true, and for autofill.
 # Run `playwright install chromium` once before using either.
 render_js = false                # CHANGE ME once `inspect` tells you if JS rendering is needed

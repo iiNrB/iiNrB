@@ -1,40 +1,33 @@
 # Doomsday Bot
 
-Emails you the moment *Avengers: Doomsday* tickets appear on
-[Star Cineplex](https://www.star-cineplex.com) (Bangladesh), with four
-alert stages:
+Emails you the moment *Avengers: Doomsday* tickets open on
+[Star Cineplex](https://starcineplex.com) (Bangladesh), and puts the right
+seat page in front of you with the best free seats already selected. You press
+Continue, pass the site's security check and pay. The bot never does.
 
-1. **Listed** -- the movie title appears anywhere on the site.
-2. **Showtimes / booking link live** -- a booking link or any time-shaped
-   text shows up on the movie's page.
-3. **Matching showtime** -- a showtime matches the hall, date and time
-   window you configured.
-4. **Seat/price changes** -- once stage 3 has matched, further changes to
-   seat counts or price on that page.
+1. **Listed**: the movie is on the site, or its release date changes.
+2. **Showtimes live**: any branch has a showtime.
+3. **Your show is on sale**: branch, date and time match `[target]`. The seat
+   page opens in Chrome, the PC beeps, and the email names the best seats.
+4. **Seats**: it is nearly full, sold out, or seats came back (at most one
+   email per 5 minutes).
 
-Each stage emails you once, then again only if that stage's snapshot
-changes. Once booking is live, every alert starts with `BUY HERE: <link>`,
-the booking link found on the movie's page, so it is one tap from your
-phone's notification. On your PC the bot also opens that link in your
-browser when your showtime matches.
+Each alert is sent once. Every alert starts with `BUY HERE: <link>`.
 
-**Speed:** polling is relaxed (10-30s) until Doomsday is listed, then
-switches to a 2-5s burst with 5s error retries, because tickets may sell
-out within ~30s. A keep-alive connection is reused between polls. Polling
-much faster than this risks the site blocking you.
+**Speed:** one small API request every 2-5s once the movie is listed. If the
+site answers 403 or 429 the bot waits at least a minute. If it cannot see the
+site for 5 minutes it emails you to check by hand.
 
-## Status -- read this before trusting it
+How the real site works is written down in [SITE_NOTES.md](SITE_NOTES.md).
 
-- Detection is **text-based**, not tied to fixed CSS selectors, because the
-  real page structure of star-cineplex.com has not been confirmed.
-- The URLs in `config.example.toml` are **guesses**.
-- This has only been exercised against a local mock site, not the real one.
-- Real emails have not been sent; Playwright (`render_js`, autofill) has not
-  been run.
+## Status (2026-12-16)
 
-**Run `python -m doomsday_bot inspect` against the real site before relying
-on this**, and fix `config.toml`'s URLs and, if needed, the detection
-functions in `doomsday_bot/bot.py` based on what it finds.
+Checked against the real site, using *Dune: Part Three*, which was on sale:
+all four stages (emails printed, not sent), the seat picker, and the
+pre-selection script on a real seat map.
+
+Not checked: holding a seat, checkout and payment (they need your sign-in and
+the site's security check), and Doomsday's own sale, which has not opened.
 
 ## Setup
 
@@ -47,48 +40,37 @@ playwright install chromium
 copy config.example.toml config.toml
 ```
 
-Edit `config.toml`:
-- `[target]` hall, date, time window (not decided yet -- fill in the real
-  ones; "Bashundhara City" is only a placeholder).
-- `[urls]` -- verify/replace with what `inspect` finds.
-- `[email].to` -- where alerts go.
+Edit `config.toml`: `[target]` (branches, dates, times), `[seats]` (how many,
+which rows) and `[email].to`.
+
+### Chrome seat helper (once)
+
+1. Open `chrome://extensions` and turn on **Developer mode** (top right).
+2. **Load unpacked**, then choose the `chrome-helper` folder.
+3. Sign in on <https://starcineplex.com/login> and stay signed in. Seats
+   cannot be held without an account.
 
 ### Gmail app password
 
 1. Google Account -> Security -> turn on 2-Step Verification (required).
 2. Security -> App passwords -> generate one for "Mail".
-3. Use that 16-character password as `BOT_EMAIL_PASS` below -- not your
-   normal Gmail password.
-
-```powershell
-$env:BOT_EMAIL_USER = "youraddress@gmail.com"
-$env:BOT_EMAIL_PASS = "<16-char app password>"
-```
+3. Run `python -m doomsday_bot set-password` and type it there. It is kept in
+   Windows Credential Manager, not in a file. `BOT_EMAIL_USER` and
+   `BOT_EMAIL_PASS` still work and win if both are set.
 
 ## Commands
 
 ```powershell
+python -m doomsday_bot shows        # live showtimes, your matches, the seats it would pick
 python -m doomsday_bot test-email   # verify Gmail SMTP creds, sends one email
 python -m doomsday_bot inspect      # fetch the real pages, save to inspect_out/
 python -m doomsday_bot run          # loop forever, jittered 10-30s polling, backoff on errors
+python -m doomsday_bot run --once --dry-run   # one check, emails printed instead of sent
 python -m doomsday_bot run --once   # single check and exit (what GitHub Actions uses)
 ```
 
 `inspect` never sends email or touches state; it only writes
 `inspect_out/*.html`, `*.txt` and `summary.json` for review.
-
-## Autofill -- what it will and won't do
-
-Disabled by default (`[autofill].enabled = false`). When enabled, once stage
-3 finds a matching showtime it opens the booking page and fills in only the
-text fields you listed under `[autofill.fields]` (matched by label or
-placeholder text). It then scans every button/link on the page; if any of
-their visible text looks like a pay/confirm/checkout step (a broad keyword
-list in `bot.py`, including bKash/Nagad/Rocket/SSLCommerz), it stops
-immediately and leaves the browser window open (non-headless by default) so
-**you** click pay and finish the purchase. It never clicks "next" or
-"select seat" style navigation on its own, since the real flow has never
-been observed -- it only fills recognizable fields and then stops.
 
 ## Running on GitHub Actions
 
@@ -108,8 +90,12 @@ Actions mode only ever sends the alert emails.
 ## Running on your own PC
 
 ```powershell
-python -m doomsday_bot run
+powershell -ExecutionPolicy Bypass -File install-autostart.ps1
 ```
 
-Leave the window open (or run it as a scheduled task). This is the only
-mode where auto-open and autofill can run, since they need a real display.
+This adds the scheduled task "Doomsday Bot": it starts at login, and every 5
+minutes Windows checks it and restarts it if it stopped. Log: `bot.log`.
+Remove it with `install-autostart.ps1 -Remove`.
+
+The bot keeps the PC from falling asleep by itself. Closing the lid, shutting
+down or signing out still stops it.
