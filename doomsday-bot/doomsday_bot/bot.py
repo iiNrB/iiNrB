@@ -132,6 +132,10 @@ def _now(cfg: dict) -> datetime:
 KEYRING_SERVICE = "doomsday-bot"
 
 
+class NoLogin(RuntimeError):
+    pass
+
+
 def get_credentials() -> tuple[str, str]:
     """Environment first, then Windows Credential Manager (see set-password)."""
     user, pw = os.environ.get("BOT_EMAIL_USER"), os.environ.get("BOT_EMAIL_PASS")
@@ -144,7 +148,7 @@ def get_credentials() -> tuple[str, str]:
         except Exception:
             LOG.debug("No keyring available", exc_info=True)
     if not user or not pw:
-        raise RuntimeError("No Gmail login found. Run: python -m doomsday_bot set-password")
+        raise NoLogin("No Gmail login found. Run: python -m doomsday_bot set-password")
     return user, pw
 
 
@@ -152,7 +156,14 @@ def send_email(cfg: dict, subject: str, body: str) -> None:
     if cfg.get("dry_run"):
         print(f"\n----- EMAIL (dry run, not sent) -----\nSubject: {subject}\n\n{body}\n-----", flush=True)
         return
-    user, pw = get_credentials()
+    try:
+        user, pw = get_credentials()
+    except NoLogin:
+        # No app password: keep the alert in a file, so something else can pass it on.
+        with open("alerts.log", "a", encoding="utf-8") as f:
+            f.write(f"ALERT {subject}\n{body}\n=====\n")
+        LOG.warning("No Gmail login; alert written to alerts.log: %s", subject)
+        return
 
     to_addr = cfg["email"]["to"]
     from_name = cfg["email"].get("from_name", "Doomsday Bot")
@@ -457,6 +468,9 @@ def process_results(cfg: dict, state: dict, results: dict[str, Optional[dict]]) 
         if not waiting or ids - seen:
             seat_note = _open_best_show(cfg, state, results["stage3"])
             state["seen_shows"] = sorted(ids | seen)
+    elif "stage2" in fresh and not state.get("stage2_hash") and cfg.get("browser", {}).get("alarm", True):
+        # First showtimes anywhere, though not the ones in [target]: still worth a look.
+        threading.Thread(target=_alarm, daemon=True).start()
     if waiting:
         return state
 
@@ -861,6 +875,7 @@ def cmd_inspect(cfg: dict) -> None:
 
 
 def cmd_test_email(cfg: dict) -> None:
+    get_credentials()  # fail loudly here instead of falling back to alerts.log
     send_email(
         cfg,
         "Doomsday bot -- test email",

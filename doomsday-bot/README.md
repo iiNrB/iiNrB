@@ -58,6 +58,9 @@ which rows) and `[email].to`.
    Windows Credential Manager, not in a file. `BOT_EMAIL_USER` and
    `BOT_EMAIL_PASS` still work and win if both are set.
 
+Without a Gmail login the bot still runs: it beeps, opens the seat page and
+writes each alert to `alerts.log` instead of emailing it.
+
 ## Commands
 
 ```powershell
