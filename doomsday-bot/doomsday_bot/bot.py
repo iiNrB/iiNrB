@@ -787,7 +787,7 @@ def run_loop(cfg: dict, state_path: Path, once: bool = False) -> None:
     failing_since: Optional[float] = None
     checks = 0
     last_ok_log = float("-inf")
-    board = Dashboard(cfg["movie"]["title"], _board_target(cfg))
+    board = Dashboard(cfg["movie"]["title"], _board_target(cfg), None if once else state_path.with_name("check_count.txt"))
     if not once:
         board.start()
     while True:

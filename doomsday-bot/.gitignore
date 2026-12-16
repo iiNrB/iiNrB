@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 config.toml
 state.json
+check_count.txt
 inspect_out/
 .env
 *.log*

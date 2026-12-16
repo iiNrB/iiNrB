@@ -13,17 +13,22 @@ import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 LOG = logging.getLogger(__name__)
 PORT = 47614
 
 
 class Dashboard:
-    def __init__(self, title: str, target: list[str]):
+    def __init__(self, title: str, target: list[str], count_file: Path | None = None):
         self._lock = threading.Lock()
         self._recent: deque[dict] = deque(maxlen=40)
         self._info = {"title": title, "target": target, "started": time.time(), "failed": 0}
-        self._count = 0
+        self._count_file = count_file  # keeps the check number across restarts
+        try:
+            self._count = int(count_file.read_text()) if count_file else 0
+        except (OSError, ValueError):
+            self._count = 0
         self._next_at = 0.0
         self._halls = [{"name": name, "status": "unknown"} for name in target[:-1]]
 
@@ -44,6 +49,11 @@ class Dashboard:
                     "status": status,
                 }
             )
+            try:
+                if self._count_file:
+                    self._count_file.write_text(str(self._count))
+            except OSError:
+                pass  # only the number on the page; never worth stopping the bot
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -243,7 +253,7 @@ function draw() {
   drawHalls();
   $("count").textContent = data.count.toLocaleString("en-US");
   $("failed").textContent = data.failed;
-  $("started").textContent = "Counting since " + new Date(data.started * 1000).toLocaleString("en-GB");
+  $("started").textContent = "Running since " + new Date(data.started * 1000).toLocaleString("en-GB");
   if (!last) { if (!offline) live("First check is running", "warn"); return; }
 
   const wait = data.next_at - now;
