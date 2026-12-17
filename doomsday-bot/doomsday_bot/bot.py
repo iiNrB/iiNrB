@@ -32,7 +32,7 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
-from . import api
+from . import api, blockbuster
 from .dashboard import Dashboard
 
 try:
@@ -337,6 +337,45 @@ _CINEPLEX = api.Cineplex(_get_json)
 _LAST_MOVIE_CHECK = 0.0
 
 
+def _get_text(url: str) -> str:
+    resp = _SESSION.get(url, timeout=15)
+    resp.raise_for_status()
+    return resp.text
+
+
+_BLOCKBUSTER = blockbuster.Blockbuster(_get_text)
+_BLOCKBUSTER_PAUSED_UNTIL = 0.0
+
+
+def add_blockbuster(cfg: dict, results: dict[str, Optional[dict]]) -> None:
+    """Blockbuster Jamuna goes above every Star Cineplex hall: on the dashboard,
+    in the alert and in the seat page that is opened. A failure there never
+    stops the Star Cineplex check."""
+    global _BLOCKBUSTER_PAUSED_UNTIL
+    bb = cfg.get("blockbuster", {})
+    if not bb.get("enabled", True) or time.monotonic() < _BLOCKBUSTER_PAUSED_UNTIL:
+        return
+    t = api.targets(cfg)
+    try:
+        shows = _BLOCKBUSTER.shows(t["dates"], bb.get("interval_seconds", 20))
+    except Exception as e:
+        LOG.warning("Blockbuster schedule failed (%s); trying again in a minute", e)
+        _BLOCKBUSTER_PAUSED_UNTIL = time.monotonic() + 60
+        return
+    titles = _title_variants(cfg)
+    found = blockbuster.matching(shows, titles, t["start"], t["end"])
+    listed = bool(blockbuster.matching(shows, titles, "00:00", "23:59"))
+    if results.get("stage1") is not None:
+        results["stage1"]["_halls"] = [blockbuster.hall_entry(found, listed)] + results["stage1"].get("_halls", [])
+    if not found:
+        return
+    mine = [blockbuster.as_show(s) for s in found]
+    stage3 = results.get("stage3") or {"matches": [], "_shows": []}
+    stage3["matches"] = [{k: s[k] for k in ("branch", "screen", "date", "time", "format", "url")} for s in mine] + stage3["matches"]
+    stage3["_shows"] = mine + stage3["_shows"]
+    results["stage3"] = stage3
+
+
 def _seat_band(show: dict) -> str:
     """Coarse on purpose: exact counts change every few seconds."""
     left, total = show["available"], show["total"]
@@ -395,7 +434,9 @@ def run_api_check(cfg: dict) -> dict[str, Optional[dict]]:
 
 def run_single_check(cfg: dict) -> dict[str, Optional[dict]]:
     if cfg.get("source", "api") == "api":
-        return run_api_check(cfg)
+        results = run_api_check(cfg)
+        add_blockbuster(cfg, results)
+        return results
     render_js = cfg.get("browser", {}).get("render_js", False)
     headless = cfg.get("browser", {}).get("headless_for_render", True)
 
@@ -536,7 +577,8 @@ def _open_best_show(cfg: dict, state: dict, stage3: Optional[dict]) -> str:
         return ""
 
     best, groups = shows[0], []
-    for show in shows[:3]:  # first match that still has enough seats together
+    # Blockbuster (always first when it has a show) has no seat map to read.
+    for show in [] if best["id"].startswith("bb:") else shows[:3]:  # first match with enough seats together
         try:
             groups = api.pick_seats(_CINEPLEX.availability(show["id"]), cfg)
         except Exception:
@@ -562,10 +604,8 @@ def _open_best_show(cfg: dict, state: dict, stage3: Optional[dict]) -> str:
         lines.append("Best seats right now: " + "  or  ".join(", ".join(g) for g in groups[:4]))
     else:
         lines.append("No free seats side by side were found; pick by hand.")
-    lines.append(
-        "Your part: sign in, press Continue, pass the security check, pay. "
-        f"The seats are held for {best['hold_minutes']} minutes after you press Continue."
-    )
+    hold = f" The seats are held for {best['hold_minutes']} minutes after you press Continue." if best["hold_minutes"] else ""
+    lines.append("Your part: sign in, press Continue, pass the security check, pay." + hold)
     return "\n".join(lines) + "\n\n"
 
 

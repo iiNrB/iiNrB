@@ -99,3 +99,13 @@ Because of Turnstile, the hold is always made by the person, in their own
 browser. robots.txt also asks automated visitors to stay out of `/shows/`,
 `/checkout`, `/payment/` and `/api/` on starcineplex.com. The bot itself only
 calls the API host above; the seat page is opened in your own Chrome.
+
+## Blockbuster Cinemas, Jamuna Future Park (checked 2026-12-17)
+
+- Another chain with its own site, https://www.blockbusterbd.com. The bot reads
+  `/Schedule?date=YYYY-MM-DD`: plain HTML, no sign-in. One block per film,
+  one row per hall (Club Royale, Exposure, Utshob, Montage, Iris), and per show
+  either a link to `/Booking/Classic/<film id>` (on sale) or "Booking closed".
+- The booking link is per film, not per show; no seat map is read.
+- On 2026-12-17 Doomsday was not listed there, and 18-20 Dec said
+  "No shows scheduled".

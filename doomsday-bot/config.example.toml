@@ -23,6 +23,13 @@ time_window_end = "22:00"
 # formats = ["3D"]                     # leave out to accept 2D and 3D
 # screens = ["Hall 6 (Atmos)"]         # leave out to accept any screen
 
+[blockbuster]
+# Blockbuster Cinemas, Jamuna Future Park (another chain, its own site). Shown
+# and alerted ABOVE every Star Cineplex hall. Uses the same dates and times as
+# [target]; any of its halls counts. Its schedule is read every 20 s.
+enabled = true
+interval_seconds = 20
+
 [seats]
 count = 2          # seats side by side (the site allows 10 per order)
 depth = 0.6        # 0 = row next to the screen, 1 = back row
